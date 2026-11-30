@@ -1,22 +1,19 @@
 .operational { --menu-accent: #365448; }
 
-.operational [data-menu="tank-level"] { --menu-accent: #286081; }
-.operational [data-menu="input-laporan"] { --menu-accent: #28624a; }
-.operational [data-menu="logbook"] { --menu-accent: #675181; }
-.operational [data-menu="critical-maintenance"] { --menu-accent: #944837; }
-.operational [data-menu="coal-storage"] { --menu-accent: #855d26; }
-.operational [data-menu="fitur-lanjutan"] { --menu-accent: #236769; }
+.operational [data-menu="tank-level"] { --menu-accent: #486474; }
+.operational [data-menu="input-laporan"] { --menu-accent: #3f6553; }
+.operational [data-menu="logbook"] { --menu-accent: #625e6f; }
+.operational [data-menu="critical-maintenance"] { --menu-accent: #895641; }
+.operational [data-menu="coal-storage"] { --menu-accent: #795f3e; }
+.operational [data-menu="fitur-lanjutan"] { --menu-accent: #466b64; }
 
 .operational > [data-menu] {
-    --menu-pressed: color-mix(in srgb, var(--menu-accent) 15%, white);
-    background-color: color-mix(in srgb, var(--menu-accent) 7%, white);
-    border-color: color-mix(in srgb, var(--menu-accent) 28%, white);
+    --menu-pressed: color-mix(in srgb, var(--menu-accent) 8%, white);
 }
 
 .operational .menuIcon {
-    background-color: var(--menu-accent);
-    border-color: transparent;
-    color: white;
+    background-color: color-mix(in srgb, var(--menu-accent) 12%, white);
+    color: var(--menu-accent);
 }
 
 .menuLink {

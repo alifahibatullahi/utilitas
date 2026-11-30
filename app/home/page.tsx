@@ -39,18 +39,18 @@ function MenuCard({ item }: { item: HomeMenuItem }) {
     const Icon = MENU_ICONS[item.icon] ?? LayoutGrid;
     const openNewTab = item.id === 'history' || /^https?:\/\//.test(item.path);
     const ActionIcon = item.comingSoon ? LockKeyhole : openNewTab ? ArrowUpRight : ArrowRight;
-    const baseClass = 'relative grid grid-cols-[auto_1fr_auto] items-center gap-x-3.5 rounded-xl border border-stone-200 bg-white p-4 sm:block sm:p-6';
+    const baseClass = 'relative grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 bg-white py-3.5 sm:block sm:rounded-xl sm:border sm:border-stone-200 sm:p-6';
     const content = (
         <>
-            <span className={`${styles.menuIcon} inline-flex size-10 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700`}>
+            <span className={`${styles.menuIcon} inline-flex size-9 items-center justify-center rounded-lg bg-stone-100 text-stone-700 sm:size-10`}>
                 <Icon size={23} strokeWidth={1.8} aria-hidden="true" />
             </span>
             <div className="min-w-0 sm:mt-4">
-                <h3 className="text-[17px] leading-tight font-bold tracking-tight text-stone-900">{item.label}</h3>
-                <p className="mt-1 text-sm leading-5 text-stone-600">{item.description}</p>
+                <h3 className="text-base leading-tight font-semibold sm:text-[17px] tracking-tight text-stone-900">{item.label}</h3>
+                <p className="mt-0.5 text-sm leading-5 text-stone-600 sm:mt-1">{item.description}</p>
                 {item.comingSoon && <span className="mt-2 block text-xs font-semibold text-slate-500">Segera hadir</span>}
             </div>
-            <span className={`${styles.arrow} flex size-7 items-center justify-center rounded-full text-stone-500 sm:absolute sm:top-6 sm:right-6`}>
+            <span className={`${styles.arrow} flex size-5 items-center justify-center rounded-full text-stone-500 sm:absolute sm:size-7 sm:top-6 sm:right-6`}>
                 <ActionIcon size={15} aria-hidden="true" />
             </span>
         </>
@@ -97,28 +97,28 @@ export default function HomePage() {
     const today = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const clock = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     const wrap = 'mx-auto w-full max-w-6xl px-4 sm:px-7 lg:px-10';
-    const menuGrid = 'mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
+    const menuGrid = 'mt-2 grid divide-y divide-stone-200 border-y border-stone-200 sm:mt-5 sm:grid-cols-2 sm:gap-3 sm:divide-y-0 sm:border-0 lg:grid-cols-3';
 
     return (
-        <div className="light-canvas min-h-screen bg-stone-50 pb-12 font-sans text-stone-900">
+        <div className="light-canvas min-h-screen bg-white pb-8 font-sans sm:bg-stone-50 sm:pb-12 text-stone-900">
             <header className="border-b border-stone-200 bg-white">
-                <div className={`${wrap} grid min-h-17 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 py-2 md:grid-cols-[auto_1fr_auto] md:gap-x-5`}>
-                    <div className="col-span-full flex items-center justify-center gap-4 border-b border-stone-200 pt-1 pb-3 md:col-span-1 md:border-r md:border-b-0 md:py-0 md:pr-5">
+                <div className={`${wrap} grid min-h-17 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 py-1 sm:py-2 md:grid-cols-[auto_1fr_auto] md:gap-x-5`}>
+                    <div className="col-span-full flex items-center justify-start gap-4 border-b border-stone-200 py-2.5 md:col-span-1 md:border-r md:border-b-0 md:py-0 md:pr-5">
                         <Image src={danantaraLogo} alt="Danantara Indonesia" sizes="122px" className="h-7 w-auto md:h-8" />
                         <Image src={pupukIndonesiaLogo} alt="Pupuk Indonesia" sizes="69px" className="h-7 w-auto md:h-8" />
                         <Image src={petrokimiaLogo} alt="Petrokimia Gresik" sizes="79px" className="h-7 w-auto md:h-8" />
                     </div>
                     <span className="text-base leading-tight font-bold tracking-tight sm:text-lg">Web Utilitas Batubara</span>
                     <button type="button" onClick={() => { logout(); router.push('/'); }}
-                        className="flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-stone-300 px-3 text-xs font-semibold hover:border-stone-500 hover:bg-stone-100 active:bg-stone-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700 sm:px-4 sm:text-sm">
+                        className="flex min-h-[50px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-1 text-xs font-semibold sm:min-h-11 sm:gap-2 sm:rounded-full sm:border sm:border-stone-300 hover:border-stone-500 hover:bg-stone-100 active:bg-stone-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700 sm:px-4 sm:text-sm">
                         <ArrowLeftRight size={16} aria-hidden="true" /> Ganti Operator
                     </button>
                 </div>
             </header>
 
-            <main className={`${wrap} pt-5 sm:pt-7`}>
+            <main className={`${wrap} pt-4 sm:pt-7`}>
                 <section aria-labelledby="home-greeting">
-                    <div className="py-2">
+                    <div className="sm:py-2">
                         <p className="flex items-center gap-2 text-xs font-medium text-stone-600 sm:text-sm">
                             <CalendarDays size={15} aria-hidden="true" />{today}
                         </p>
@@ -127,39 +127,39 @@ export default function HomePage() {
                         </h1>
                     </div>
 
-                    <dl className="mt-4 grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-3 border-y border-stone-200 py-4 sm:grid-cols-3 sm:divide-x sm:divide-stone-200">
+                    <dl className="mt-4 grid grid-cols-[1fr_1.65fr_0.75fr] divide-x divide-stone-200 border-y border-stone-200 py-3 sm:grid-cols-3 sm:py-4">
                         <div>
                             <dt className="text-xs font-semibold text-stone-600">Waktu WIB</dt>
                             <dd className="mt-1 flex items-center gap-2 font-bold tabular-nums"><Clock3 size={16} aria-hidden="true" />{clock}</dd>
                         </div>
-                        <div className="col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:pl-6">
+                        <div className="pl-3 sm:pl-6">
                             <dt className="text-xs font-semibold text-stone-600">Shift aktif</dt>
-                            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-bold"><ShiftIcon size={16} aria-hidden="true" />{shiftLabel} <span className="text-xs font-medium text-stone-600">{shiftTime}</span></dd>
+                            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-bold"><ShiftIcon size={16} aria-hidden="true" className="hidden sm:block" /><span>{shiftLabel}</span><span className="basis-full text-xs font-medium text-stone-600 sm:basis-auto">{shiftTime}</span></dd>
                         </div>
-                        <div className="col-start-2 row-start-1 sm:col-start-3 sm:pl-6">
+                        <div className="pl-3 sm:pl-6">
                             <dt className="text-xs font-semibold text-stone-600">Grup</dt>
-                            <dd className="mt-1 flex items-center gap-2 font-bold"><span aria-hidden="true" className={`size-2 rounded-full ${GROUP_DOT[activeGroup] ?? GROUP_DOT.ND}`} />Grup {activeGroup}</dd>
+                            <dd className="mt-1 flex items-center gap-2 font-bold"><span aria-hidden="true" className={`size-2 rounded-full ${GROUP_DOT[activeGroup] ?? GROUP_DOT.ND}`} /><span><span className="hidden sm:inline">Grup </span>{activeGroup}</span></dd>
                         </div>
                     </dl>
                 </section>
 
-                <nav aria-labelledby="operational-heading" className="mt-8 sm:mt-9">
-                    <h2 id="operational-heading" className="text-2xl font-bold tracking-tight">Menu operasional</h2>
+                <nav aria-labelledby="operational-heading" className="mt-5 sm:mt-9">
+                    <h2 id="operational-heading" className="text-lg font-semibold tracking-tight sm:text-2xl">Menu operasional</h2>
                     <div className={`${menuGrid} ${styles.operational}`}>
                         {menus.map(item => <MenuCard key={item.id} item={item} />)}
                     </div>
                 </nav>
                 {adminMenus.length > 0 && (
-                    <nav aria-labelledby="admin-heading" className="mt-8">
-                        <h2 id="admin-heading" className="text-2xl font-bold tracking-tight">Administrasi</h2>
+                    <nav aria-labelledby="admin-heading" className="mt-6 sm:mt-8">
+                        <h2 id="admin-heading" className="text-lg font-semibold tracking-tight sm:text-2xl">Administrasi</h2>
                         <div className={menuGrid}>
                             {adminMenus.map(item => <MenuCard key={item.id} item={item} />)}
                         </div>
                     </nav>
                 )}
-                <footer className="mt-7 flex flex-wrap items-center gap-x-2 border-t border-stone-200 pt-4 text-sm text-stone-600">
+                <footer className="mt-5 flex flex-col gap-y-0.5 text-sm text-stone-600 sm:mt-7 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:border-t sm:border-stone-200 sm:pt-4">
                     <span>Masuk sebagai <strong className="text-stone-800">{operator.name}</strong></span>
-                    <span>· {role}{operator.group && !role.includes(`Group ${operator.group}`) && ` · Grup ${operator.group}`}</span>
+                    <span><span aria-hidden="true" className="hidden sm:inline">· </span>{role}{operator.group && !role.includes(`Group ${operator.group}`) && ` · Grup ${operator.group}`}</span>
                 </footer>
             </main>
         </div>

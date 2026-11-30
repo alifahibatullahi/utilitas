@@ -16,7 +16,6 @@ import {
 } from '@/lib/constants';
 import { nowWIB } from '@/lib/utils';
 import styles from './home.module.css';
-import boilerImage from '../../public/home-boiler.webp';
 import danantaraLogo from '../../public/logo/Danantara_Indonesia_(no_SW).png';
 import pupukIndonesiaLogo from '../../public/logo/Logo_Pupuk_Indonesia__Persero_-removebg-preview.png';
 import petrokimiaLogo from '../../public/logo/logo-PG-agro-trans-small-removebg-preview.png';
@@ -43,7 +42,7 @@ function MenuCard({ item }: { item: HomeMenuItem }) {
     const baseClass = 'relative grid grid-cols-[auto_1fr_auto] items-center gap-x-3.5 rounded-xl border border-stone-200 bg-white p-4 sm:block sm:p-6';
     const content = (
         <>
-            <span className="inline-flex size-10 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700">
+            <span className={`${styles.menuIcon} inline-flex size-10 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700`}>
                 <Icon size={23} strokeWidth={1.8} aria-hidden="true" />
             </span>
             <div className="min-w-0 sm:mt-4">
@@ -57,9 +56,9 @@ function MenuCard({ item }: { item: HomeMenuItem }) {
         </>
     );
 
-    if (item.comingSoon) return <div className={baseClass} aria-disabled="true">{content}</div>;
+    if (item.comingSoon) return <div data-menu={item.id} className={baseClass} aria-disabled="true">{content}</div>;
     return (
-        <Link href={item.path} target={openNewTab ? '_blank' : undefined}
+        <Link data-menu={item.id} href={item.path} target={openNewTab ? '_blank' : undefined}
             rel={openNewTab ? 'noopener noreferrer' : undefined}
             className={`${baseClass} ${styles.menuLink}`}>
             {content}
@@ -119,17 +118,13 @@ export default function HomePage() {
 
             <main className={`${wrap} pt-5 sm:pt-7`}>
                 <section aria-labelledby="home-greeting">
-                    <div className="flex items-center justify-between gap-4 py-2 sm:gap-6">
-                        <div className="min-w-0">
-                            <p className="flex items-center gap-2 text-xs font-medium text-stone-600 sm:text-sm">
-                                <CalendarDays size={15} aria-hidden="true" />{today}
-                            </p>
-                            <h1 id="home-greeting" className="mt-2 text-[clamp(1.6rem,4vw,2.75rem)] leading-tight font-semibold tracking-tight wrap-anywhere">
-                                Selamat {greeting}, {operator.name.split(' ')[0]}
-                            </h1>
-                        </div>
-                        <Image src={boilerImage} alt="" sizes="(min-width: 640px) 144px, 64px"
-                            className="h-14 w-16 shrink-0 rounded-lg object-cover object-right saturate-50 sm:h-18 sm:w-36" />
+                    <div className="py-2">
+                        <p className="flex items-center gap-2 text-xs font-medium text-stone-600 sm:text-sm">
+                            <CalendarDays size={15} aria-hidden="true" />{today}
+                        </p>
+                        <h1 id="home-greeting" className="mt-2 text-[clamp(1.6rem,4vw,2.75rem)] leading-tight font-semibold tracking-tight wrap-anywhere">
+                            Selamat {greeting}, {operator.name.split(' ')[0]}
+                        </h1>
                     </div>
 
                     <dl className="mt-4 grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-3 border-y border-stone-200 py-4 sm:grid-cols-3 sm:divide-x sm:divide-stone-200">
@@ -142,7 +137,7 @@ export default function HomePage() {
                             <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-bold"><ShiftIcon size={16} aria-hidden="true" />{shiftLabel} <span className="text-xs font-medium text-stone-600">{shiftTime}</span></dd>
                         </div>
                         <div className="col-start-2 row-start-1 sm:col-start-3 sm:pl-6">
-                            <dt className="text-xs font-semibold text-stone-600">Grup piket</dt>
+                            <dt className="text-xs font-semibold text-stone-600">Grup</dt>
                             <dd className="mt-1 flex items-center gap-2 font-bold"><span aria-hidden="true" className={`size-2 rounded-full ${GROUP_DOT[activeGroup] ?? GROUP_DOT.ND}`} />Grup {activeGroup}</dd>
                         </div>
                     </dl>
@@ -150,7 +145,7 @@ export default function HomePage() {
 
                 <nav aria-labelledby="operational-heading" className="mt-8 sm:mt-9">
                     <h2 id="operational-heading" className="text-2xl font-bold tracking-tight">Menu operasional</h2>
-                    <div className={menuGrid}>
+                    <div className={`${menuGrid} ${styles.operational}`}>
                         {menus.map(item => <MenuCard key={item.id} item={item} />)}
                     </div>
                 </nav>

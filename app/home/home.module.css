@@ -1,3 +1,24 @@
+.operational { --menu-accent: #365448; }
+
+.operational [data-menu="tank-level"] { --menu-accent: #286081; }
+.operational [data-menu="input-laporan"] { --menu-accent: #28624a; }
+.operational [data-menu="logbook"] { --menu-accent: #675181; }
+.operational [data-menu="critical-maintenance"] { --menu-accent: #944837; }
+.operational [data-menu="coal-storage"] { --menu-accent: #855d26; }
+.operational [data-menu="fitur-lanjutan"] { --menu-accent: #236769; }
+
+.operational > [data-menu] {
+    --menu-pressed: color-mix(in srgb, var(--menu-accent) 15%, white);
+    background-color: color-mix(in srgb, var(--menu-accent) 7%, white);
+    border-color: color-mix(in srgb, var(--menu-accent) 28%, white);
+}
+
+.operational .menuIcon {
+    background-color: var(--menu-accent);
+    border-color: transparent;
+    color: white;
+}
+
 .menuLink {
     transition: transform 160ms ease-out, border-color 160ms, box-shadow 160ms;
 }
@@ -7,32 +28,32 @@
 }
 
 .menuLink:focus-visible {
-    outline: 2px solid #365448;
+    outline: 2px solid var(--menu-accent, #365448);
     outline-offset: 3px;
 }
 
 .menuLink:focus-visible .arrow {
-    background: #365448;
+    background: var(--menu-accent, #365448);
     color: white;
 }
 
 @media (hover: hover) and (pointer: fine) {
     .menuLink:hover {
         transform: translateY(-2px);
-        border-color: #adafa8;
+        border-color: var(--menu-accent, #adafa8);
         box-shadow: 0 5px 14px rgb(30 32 28 / 7%);
     }
 
     .menuLink:hover .arrow {
         transform: translateX(2px);
-        background: #365448;
+        background: var(--menu-accent, #365448);
         color: white;
     }
 }
 
 .menuLink:active {
     transform: scale(.99);
-    background: #f5f5f2;
+    background: var(--menu-pressed, #f5f5f2);
 }
 
 @media (prefers-reduced-motion: reduce) {

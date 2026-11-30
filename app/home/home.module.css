@@ -1,19 +1,31 @@
 .operational { --menu-accent: #365448; }
 
-.operational [data-menu="tank-level"] { --menu-accent: #486474; }
-.operational [data-menu="input-laporan"] { --menu-accent: #3f6553; }
-.operational [data-menu="logbook"] { --menu-accent: #625e6f; }
-.operational [data-menu="critical-maintenance"] { --menu-accent: #895641; }
-.operational [data-menu="coal-storage"] { --menu-accent: #795f3e; }
-.operational [data-menu="fitur-lanjutan"] { --menu-accent: #466b64; }
+.operational [data-menu="tank-level"] { --menu-accent: #306685; }
+.operational [data-menu="input-laporan"] { --menu-accent: #396c4e; }
+.operational [data-menu="logbook"] { --menu-accent: #67547c; }
+.operational [data-menu="critical-maintenance"] { --menu-accent: #994d37; }
+.operational [data-menu="coal-storage"] { --menu-accent: #87612d; }
+.operational [data-menu="fitur-lanjutan"] { --menu-accent: #2d6d67; }
 
 .operational > [data-menu] {
     --menu-pressed: color-mix(in srgb, var(--menu-accent) 8%, white);
+    border: 1px solid color-mix(in srgb, var(--menu-accent) 55%, white);
 }
 
 .operational .menuIcon {
-    background-color: color-mix(in srgb, var(--menu-accent) 12%, white);
+    background-color: color-mix(in srgb, var(--menu-accent) 14%, white);
     color: var(--menu-accent);
+}
+
+.operational .arrow {
+    color: var(--menu-accent);
+}
+
+@media (width < 40rem) {
+    .operational > [data-menu] {
+        border-radius: .625rem;
+        padding-inline: .75rem;
+    }
 }
 
 .menuLink {

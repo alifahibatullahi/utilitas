@@ -97,7 +97,7 @@ export default function HomePage() {
     const today = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const clock = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
     const wrap = 'mx-auto w-full max-w-6xl px-4 sm:px-7 lg:px-10';
-    const menuGrid = 'mt-2 grid divide-y divide-stone-200 border-y border-stone-200 sm:mt-5 sm:grid-cols-2 sm:gap-3 sm:divide-y-0 sm:border-0 lg:grid-cols-3';
+    const menuGrid = 'mt-2 grid sm:mt-5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3';
 
     return (
         <div className="light-canvas min-h-screen bg-white pb-8 font-sans sm:bg-stone-50 sm:pb-12 text-stone-900">
@@ -145,14 +145,14 @@ export default function HomePage() {
 
                 <nav aria-labelledby="operational-heading" className="mt-5 sm:mt-9">
                     <h2 id="operational-heading" className="text-lg font-semibold tracking-tight sm:text-2xl">Menu operasional</h2>
-                    <div className={`${menuGrid} ${styles.operational}`}>
+                    <div className={`${menuGrid} ${styles.operational} gap-2`}>
                         {menus.map(item => <MenuCard key={item.id} item={item} />)}
                     </div>
                 </nav>
                 {adminMenus.length > 0 && (
                     <nav aria-labelledby="admin-heading" className="mt-6 sm:mt-8">
                         <h2 id="admin-heading" className="text-lg font-semibold tracking-tight sm:text-2xl">Administrasi</h2>
-                        <div className={menuGrid}>
+                        <div className={`${menuGrid} max-sm:divide-y max-sm:divide-stone-200 max-sm:border-y max-sm:border-stone-200`}>
                             {adminMenus.map(item => <MenuCard key={item.id} item={item} />)}
                         </div>
                     </nav>

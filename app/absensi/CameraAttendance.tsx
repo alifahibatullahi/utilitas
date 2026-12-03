@@ -8,15 +8,9 @@ import {
   MapPin,
   RotateCcw,
 } from "lucide-react";
-import {
-  dateText,
-  me,
-  minutesNow,
-  timeText,
-  timing,
-  type Entry,
-} from "./model";
+import { me, minutesNow, timeText, timing, type Entry } from "./model";
 import { Modal } from "./Modal";
+import { AttendanceClock } from "./AttendanceClock";
 
 export function CameraAttendance({
   today,
@@ -129,19 +123,18 @@ export function CameraAttendance({
   const flags = timing(entry, tolerance);
   return (
     <section className="rh-card rh-checkin">
-      <span className="rh-employee-icon">
-        <Fingerprint size={31} />
-      </span>
-      <h2>{me.name}</h2>
-      <p>
-        {dateText(today, {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        })}{" "}
-        · WIB
-      </p>
+      <AttendanceClock />
+      <div className="rh-checkin-person">
+        <span className="rh-employee-icon">
+          <Fingerprint size={25} />
+        </span>
+        <div>
+          <h2>{me.name}</h2>
+          <p>
+            Shift {timeText(entry.start)}–{timeText(entry.end)} WIB
+          </p>
+        </div>
+      </div>
       <div className="rh-punches">
         <div>
           <small>Absen masuk</small>
@@ -191,6 +184,7 @@ export function CameraAttendance({
       </p>
       {open && (
         <Modal heading={action} onClose={() => setOpen(false)}>
+          <AttendanceClock compact />
           <p>Posisikan wajah di depan kamera, lalu ambil foto.</p>
           <div className="rh-camera">
             {photo ? (
@@ -216,7 +210,7 @@ export function CameraAttendance({
               {error}
             </p>
           )}
-          <div className="rh-actions">
+          <div className="rh-actions rh-camera-actions">
             {error || photo ? (
               <button
                 className="rh-btn"

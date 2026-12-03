@@ -503,7 +503,7 @@ export default function Attendance({ today }: { today: string }) {
     </p>
   );
   return (
-    <div className="rh">
+    <div className={role === "Karyawan" ? "rh rh-employee" : "rh"}>
       <aside className="rh-side">
         <div className="rh-brand">
           <span className="rh-brand-mark">
@@ -512,13 +512,14 @@ export default function Attendance({ today }: { today: string }) {
           Ruang<span>Hadir</span>
         </div>
         <div className="rh-nav-caption">RUANG KERJA</div>
-        <nav className="rh-nav">
+        <nav className="rh-nav" aria-label="Menu absensi">
           {navItems.map((t) => {
             const I = navIcons[t];
             return (
               <button
                 key={t}
                 className={t === tab ? "selected" : ""}
+                aria-current={t === tab ? "page" : undefined}
                 onClick={() => navigate(t)}
               >
                 <I size={19} />
@@ -818,7 +819,11 @@ export default function Attendance({ today }: { today: string }) {
                   )}
                 </div>
                 <div className="rh-scroll">
-                  <table>
+                  <table
+                    className={
+                      tab === "Karyawan" ? "rh-directory" : "rh-roster"
+                    }
+                  >
                     <thead>
                       <tr>
                         <th>Karyawan</th>
@@ -843,7 +848,7 @@ export default function Attendance({ today }: { today: string }) {
                         .slice(page * batch, (page + 1) * batch)
                         .map(({ person, entry: r }) => (
                           <tr key={person.id}>
-                            <td>
+                            <td className="rh-cell-person">
                               <button
                                 className="rh-person"
                                 onClick={() => history(person)}
@@ -855,17 +860,26 @@ export default function Attendance({ today }: { today: string }) {
                                 </span>
                               </button>
                             </td>
-                            <td>{units[person.unit]}</td>
+                            <td className="rh-cell-unit">
+                              {units[person.unit]}
+                            </td>
                             {tab === "Karyawan" ? (
-                              <td>
+                              <td
+                                className="rh-cell-shift"
+                                data-label="Jadwal shift"
+                              >
                                 {shifts[person.shift].name} ·{" "}
                                 {timeText(r.start)}–{timeText(r.end)}
                               </td>
                             ) : (
                               <>
-                                <td>{timeText(r.clockIn)}</td>
-                                <td>{timeText(r.clockOut)}</td>
-                                <td>
+                                <td className="rh-cell-in" data-label="Masuk">
+                                  {timeText(r.clockIn)}
+                                </td>
+                                <td className="rh-cell-out" data-label="Pulang">
+                                  {timeText(r.clockOut)}
+                                </td>
+                                <td className="rh-cell-status">
                                   <Badge value={rowStatus(r)} />
                                   {day === today &&
                                     r.clockIn !== null &&
@@ -876,12 +890,12 @@ export default function Attendance({ today }: { today: string }) {
                                       </small>
                                     )}
                                 </td>
-                                <td>
+                                <td className="rh-cell-note">
                                   <Remarks r={r} tolerance={tol} />
                                 </td>
                               </>
                             )}
-                            <td>
+                            <td className="rh-cell-history">
                               <button
                                 className="rh-iconbtn"
                                 onClick={() => history(person)}

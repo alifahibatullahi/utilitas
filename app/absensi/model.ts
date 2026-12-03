@@ -15,6 +15,8 @@ export type Entry = {
   clockOut: number | null;
   locIn: string;
   locOut: string;
+  reasonIn?: string;
+  reasonOut?: string;
   photoIn?: string;
   photoOut?: string;
 };
@@ -25,6 +27,16 @@ export const shifts = [
   { name: "Pagi", start: 420, end: 900 },
   { name: "Sore", start: 900, end: 1380 },
   { name: "Malam", start: 1380, end: 1860 },
+];
+const lateReasons = [
+  "Antrean kendaraan di gerbang pabrik.",
+  "Mengantar anak ke sekolah.",
+  "Gangguan perjalanan menuju kantor.",
+];
+const earlyReasons = [
+  "Jadwal pemeriksaan kesehatan.",
+  "Keperluan keluarga.",
+  "Penugasan di lokasi lain.",
 ];
 const names = [
   "Alya Ramadhani",
@@ -143,6 +155,14 @@ export function sample(p: Staff, day: string, today: string): Entry {
     end,
     clockIn,
     clockOut,
+    reasonIn:
+      clockIn !== null && clockIn > start
+        ? lateReasons[seed % lateReasons.length]
+        : undefined,
+    reasonOut:
+      clockOut !== null && clockOut < end
+        ? earlyReasons[seed % earlyReasons.length]
+        : undefined,
     locIn: clockIn === null ? "" : sites[p.id % 3],
     locOut: clockOut === null ? "" : sites[p.id % 3],
   };
@@ -164,8 +184,8 @@ export const status = (r: Entry, today: string) =>
       : r.day === today
         ? "Di tempat kerja"
         : "Perlu diperiksa";
-export function minutesNow(day: string) {
-  return Math.floor((Date.now() - Date.parse(day + "T00:00:00+07:00")) / 60000);
+export function minutesNow(day: string, instant = Date.now()) {
+  return Math.floor((instant - Date.parse(day + "T00:00:00+07:00")) / 60000);
 }
 export function csvDownload(lines: (string | number)[][], filename: string) {
   const csv = lines

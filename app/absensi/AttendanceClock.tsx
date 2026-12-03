@@ -15,7 +15,13 @@ const calendarFormat = new Intl.DateTimeFormat("id-ID", {
   dateStyle: "full",
 });
 
-export function AttendanceClock({ compact = false }: { compact?: boolean }) {
+export function AttendanceClock({
+  compact = false,
+  onTick,
+}: {
+  compact?: boolean;
+  onTick?: (instant: Date) => void;
+}) {
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -25,6 +31,7 @@ export function AttendanceClock({ compact = false }: { compact?: boolean }) {
       if (document.hidden) return;
       const instant = new Date();
       setNow(instant);
+      onTick?.(instant);
       timeout = setTimeout(tick, 1000 - instant.getMilliseconds());
     }
     tick();
@@ -33,7 +40,7 @@ export function AttendanceClock({ compact = false }: { compact?: boolean }) {
       clearTimeout(timeout);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, []);
+  }, [onTick]);
 
   return (
     <div className={compact ? "rh-clock compact" : "rh-clock"}>

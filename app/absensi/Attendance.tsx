@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Building2,
   CalendarDays,
@@ -11,9 +11,8 @@ import {
   CircleCheck,
   Clock3,
   Download,
-  Factory,
+  ChartColumn,
   Fingerprint,
-  HardHat,
   History,
   House,
   LayoutDashboard,
@@ -48,8 +47,6 @@ import { Modal } from "./Modal";
 import "./attendance.css";
 
 type Tab = "Ringkasan" | "Kehadiran" | "Karyawan" | "Absensi saya";
-type Row = { person: Staff; entry: Entry };
-const colors = ["#117861", "#84ac85", "#ddb37d"];
 const logos = [
   ["Danantara Indonesia", "Danantara_Indonesia_(no_SW).png"],
   ["Pupuk Indonesia", "Logo_Pupuk_Indonesia__Persero_-removebg-preview.png"],
@@ -112,10 +109,20 @@ function Remarks({ r, tolerance }: { r: Entry; tolerance: number }) {
   return (
     <div className="rh-remarks">
       {f.late > 0 && (
-        <span className="late">Terlambat masuk {f.late} menit</span>
+        <span className="late">
+          Terlambat masuk {f.late} menit
+          <small className="rh-reason">
+            {r.reasonIn || "Alasan belum dicatat"}
+          </small>
+        </span>
       )}
       {f.early > 0 && (
-        <span className="early">Pulang lebih awal {f.early} menit</span>
+        <span className="early">
+          Pulang lebih awal {f.early} menit
+          <small className="rh-reason">
+            {r.reasonOut || "Alasan belum dicatat"}
+          </small>
+        </span>
       )}
       {!f.late && !f.early && (r.clockIn !== null ? "Tepat waktu" : "—")}
     </div>
@@ -129,54 +136,6 @@ function MiniBars({ values, tone }: { values: number[]; tone: string }) {
         <i key={i} style={{ height: 12 + (v / max) * 88 + "%" }} />
       ))}
     </div>
-  );
-}
-function UnitCard({
-  rows,
-  onUnit,
-}: {
-  rows: Row[];
-  onUnit: (unit: number) => void;
-}) {
-  const icons = [Factory, HardHat, Building2];
-  return (
-    <section className="rh-card rh-units">
-      <div className="rh-cardhead">
-        <div>
-          <h2>Kehadiran per unit</h2>
-          <p>Karyawan yang telah absen masuk</p>
-        </div>
-        <Building2 size={19} />
-      </div>
-      {units.map((name, i) => {
-        const subset = rows.filter((r) => r.person.unit === i),
-          n = subset.filter((r) => r.entry.clockIn !== null).length,
-          Icon = icons[i];
-        return (
-          <button className="rh-unit" onClick={() => onUnit(i)} key={name}>
-            <span className={"rh-unit-icon unit" + i}>
-              <Icon size={19} />
-            </span>
-            <span className="rh-unit-body">
-              <span className="rh-between">
-                <strong>{name}</strong>
-                <span>
-                  {n} <small>/ {subset.length}</small>
-                </span>
-              </span>
-              <span className="rh-track">
-                <i
-                  style={{
-                    width: (100 * n) / Math.max(1, subset.length) + "%",
-                    background: colors[i],
-                  }}
-                />
-              </span>
-            </span>
-          </button>
-        );
-      })}
-    </section>
   );
 }
 function Trend({
@@ -196,7 +155,7 @@ function Trend({
     ),
     ticks = [limit, limit * 0.75, limit * 0.5, limit * 0.25, 0];
   return (
-    <section className="rh-card rh-trend">
+    <section id="attendance-trend" className="rh-card rh-trend">
       <div className="rh-cardhead">
         <div>
           <h2>Tren kehadiran</h2>
@@ -288,6 +247,9 @@ export default function Attendance({ today }: { today: string }) {
     [tab, setTab] = useState<Tab>("Ringkasan"),
     [day, setDay] = useState(today),
     [period, setPeriod] = useState(7);
+  const [showTrend, setShowTrend] = useState(false);
+  const listRef = useRef<HTMLElement>(null);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const [employees, setEmployees] = useState(staff),
     [tol, setTol] = useState(5),
     [records, setRecords] = useState<Record<string, Entry>>({});
@@ -368,7 +330,27 @@ export default function Attendance({ today }: { today: string }) {
     if (filter === "Pulang lebih awal") return timing(entry, tol).early > 0;
     return rowStatus(entry) === filter;
   });
-  const batch = tab === "Ringkasan" ? 5 : 10;
+  const batch = tab === "Karyawan" ? 10 : 20;
+  const pages = Math.ceil(matches.length / batch);
+  const currentPage = Math.min(page, Math.max(0, pages - 1));
+  const pageStrip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = pageStrip.current;
+    const active = strip?.querySelector('[aria-current="page"]');
+    if (!strip || !active) return;
+    const bounds = strip.getBoundingClientRect(),
+      item = active.getBoundingClientRect();
+    if (item.left < bounds.left) strip.scrollLeft += item.left - bounds.left;
+    if (item.right > bounds.right)
+      strip.scrollLeft += item.right - bounds.right;
+  }, [currentPage, pages]);
+  function changePage(next: number) {
+    if (next === currentPage || next < 0 || next >= pages) return;
+    setPage(next);
+    if (listRef.current && listRef.current.getBoundingClientRect().top < 0) {
+      listRef.current.scrollIntoView({ block: "start" });
+    }
+  }
   const profile = {
     Karyawan: me.name,
     Atasan: "Bayu Prakoso",
@@ -376,6 +358,7 @@ export default function Attendance({ today }: { today: string }) {
   }[role];
   function navigate(t: Tab) {
     setTab(t);
+    setShowTrend(false);
     setQuery("");
     setUnit(-1);
     setFilter(options[0]);
@@ -388,10 +371,9 @@ export default function Attendance({ today }: { today: string }) {
     setDialog(null);
     setMsg("");
   }
-  function visitor(t: Tab, f = options[0], u = -1) {
+  function visitor(t: Tab, f = options[0]) {
     navigate(t);
     setFilter(f);
-    setUnit(u);
   }
   function history(p: Staff) {
     setSelected(p);
@@ -582,6 +564,17 @@ export default function Attendance({ today }: { today: string }) {
             </div>
             {role !== "Karyawan" && (
               <div className="rh-actions">
+                {tab === "Ringkasan" && (
+                  <button
+                    className="rh-btn rh-trend-toggle"
+                    aria-expanded={showTrend}
+                    aria-controls="attendance-trend"
+                    onClick={() => setShowTrend((value) => !value)}
+                  >
+                    <ChartColumn size={16} />
+                    {showTrend ? "Sembunyikan tren" : "Tampilkan tren"}
+                  </button>
+                )}
                 <label className="rh-date">
                   <CalendarDays size={16} />
                   <span>
@@ -722,21 +715,17 @@ export default function Attendance({ today }: { today: string }) {
                       </button>
                     ))}
                   </div>
-                  <div className="rh-insights">
+                  {showTrend && (
                     <Trend
                       days={days}
                       series={series}
                       period={period}
                       onPeriod={setPeriod}
                     />
-                    <UnitCard
-                      rows={rows}
-                      onUnit={(u) => visitor("Kehadiran", options[0], u)}
-                    />
-                  </div>
+                  )}
                 </>
               )}
-              <section className="rh-card rh-list">
+              <section className="rh-card rh-list" ref={listRef}>
                 <div className="rh-cardhead">
                   <div>
                     <h2>
@@ -818,7 +807,82 @@ export default function Attendance({ today }: { today: string }) {
                     </div>
                   )}
                 </div>
-                <div className="rh-scroll">
+                <nav className="rh-paging" aria-label="Halaman daftar karyawan">
+                  <div className="rh-page-info">
+                    <strong aria-live="polite">
+                      {matches.length
+                        ? `${currentPage * batch + 1}–${Math.min((currentPage + 1) * batch, matches.length)} dari ${matches.length} karyawan`
+                        : "0 karyawan"}
+                    </strong>
+                    {pages > 1 && (
+                      <small>Geser daftar untuk pindah halaman</small>
+                    )}
+                  </div>
+                  {pages > 1 && (
+                    <div className="rh-page-controls">
+                      <button
+                        type="button"
+                        aria-label="Halaman sebelumnya"
+                        disabled={currentPage === 0}
+                        onClick={() => changePage(currentPage - 1)}
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <div className="rh-page-strip" ref={pageStrip}>
+                        {Array.from({ length: pages }, (_, i) => (
+                          <button
+                            type="button"
+                            key={i}
+                            aria-label={"Halaman " + (i + 1)}
+                            aria-current={
+                              currentPage === i ? "page" : undefined
+                            }
+                            onClick={() => changePage(i)}
+                          >
+                            {i + 1}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Halaman berikutnya"
+                        disabled={currentPage + 1 >= pages}
+                        onClick={() => changePage(currentPage + 1)}
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </div>
+                  )}
+                </nav>
+                <div
+                  className="rh-scroll"
+                  onTouchStart={(event) => {
+                    const points = event.touches;
+                    swipeStart.current =
+                      pages > 1 &&
+                      points.length === 1 &&
+                      window.matchMedia("(max-width: 650px)").matches
+                        ? { x: points[0].clientX, y: points[0].clientY }
+                        : null;
+                  }}
+                  onTouchCancel={() => {
+                    swipeStart.current = null;
+                  }}
+                  onTouchEnd={(event) => {
+                    const start = swipeStart.current;
+                    swipeStart.current = null;
+                    if (
+                      !start ||
+                      event.touches.length ||
+                      !event.changedTouches.length
+                    )
+                      return;
+                    const dx = event.changedTouches[0].clientX - start.x;
+                    const dy = event.changedTouches[0].clientY - start.y;
+                    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.5)
+                      changePage(currentPage + (dx < 0 ? 1 : -1));
+                  }}
+                >
                   <table
                     className={
                       tab === "Karyawan" ? "rh-directory" : "rh-roster"
@@ -845,7 +909,7 @@ export default function Attendance({ today }: { today: string }) {
                     </thead>
                     <tbody>
                       {matches
-                        .slice(page * batch, (page + 1) * batch)
+                        .slice(currentPage * batch, (currentPage + 1) * batch)
                         .map(({ person, entry: r }) => (
                           <tr key={person.id}>
                             <td className="rh-cell-person">
@@ -914,33 +978,6 @@ export default function Attendance({ today }: { today: string }) {
                     Tidak ada karyawan yang cocok dengan filter ini.
                   </p>
                 )}
-                <div className="rh-paging">
-                  <span>
-                    {matches.length
-                      ? String(page * batch + 1) +
-                        "–" +
-                        Math.min((page + 1) * batch, matches.length)
-                      : "0"}{" "}
-                    dari {matches.length} karyawan
-                  </span>
-                  <div>
-                    <button
-                      disabled={page === 0}
-                      onClick={() => setPage(page - 1)}
-                      aria-label="Halaman sebelumnya"
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <b>{page + 1}</b>
-                    <button
-                      disabled={(page + 1) * batch >= matches.length}
-                      onClick={() => setPage(page + 1)}
-                      aria-label="Halaman berikutnya"
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-                  </div>
-                </div>
               </section>
             </>
           )}

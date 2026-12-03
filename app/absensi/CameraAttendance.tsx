@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
   CircleCheck,
@@ -28,13 +28,43 @@ export function CameraAttendance({
     [photo, setPhoto] = useState(""),
     [location, setLocation] = useState(""),
     [error, setError] = useState(""),
-    [ready, setReady] = useState(false);
+    [ready, setReady] = useState(false),
+    [reason, setReason] = useState(""),
+    [reviewMinute, setReviewMinute] = useState(0);
+  const syncMinute = useCallback(
+    (instant: Date) => setReviewMinute(minutesNow(today, instant.getTime())),
+    [today],
+  );
+  const receipt = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null),
     stream = useRef<MediaStream | null>(null),
     saving = useRef(false);
   const inside = entry.clockIn !== null,
     complete = entry.clockOut !== null,
     action = inside ? "Absen Pulang" : "Absen Masuk";
+  function deviation(minute: number) {
+    const flags = timing(
+      inside ? { ...entry, clockOut: minute } : { ...entry, clockIn: minute },
+      tolerance,
+    );
+    return inside ? flags.early : flags.late;
+  }
+  const reasonLabel = inside
+    ? "Alasan pulang lebih awal"
+    : "Alasan terlambat masuk";
+  const requiresReason = open && deviation(reviewMinute) > 0;
+  const savedTime = entry.photoOut
+    ? entry.clockOut
+    : entry.photoIn
+      ? entry.clockIn
+      : null;
+  useEffect(() => {
+    if (!open && saving.current && savedTime !== null && receipt.current) {
+      receipt.current.focus({ preventScroll: true });
+      receipt.current.scrollIntoView({ block: "nearest" });
+      saving.current = false;
+    }
+  }, [open, savedTime]);
   function stop() {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
@@ -110,12 +140,29 @@ export function CameraAttendance({
   }
   function save() {
     if (!photo || !location || saving.current || complete) return;
-    saving.current = true;
     const now = minutesNow(today);
+    const note = deviation(now) > 0 ? reason.trim() : undefined;
+    if (note === "") {
+      setReviewMinute(now);
+      return;
+    }
+    saving.current = true;
     onSave(
       inside
-        ? { ...entry, clockOut: now, locOut: location, photoOut: photo }
-        : { ...entry, clockIn: now, locIn: location, photoIn: photo },
+        ? {
+            ...entry,
+            clockOut: now,
+            locOut: location,
+            photoOut: photo,
+            reasonOut: note,
+          }
+        : {
+            ...entry,
+            clockIn: now,
+            locIn: location,
+            photoIn: photo,
+            reasonIn: note,
+          },
     );
     setOpen(false);
     setPhoto("");
@@ -124,6 +171,22 @@ export function CameraAttendance({
   return (
     <section className="rh-card rh-checkin">
       <AttendanceClock />
+      {savedTime !== null && (
+        <div className="rh-receipt" role="status" ref={receipt} tabIndex={-1}>
+          <span className="rh-receipt-icon">
+            <CircleCheck size={24} />
+          </span>
+          <div>
+            <strong>
+              Absen {entry.photoOut ? "pulang" : "masuk"} berhasil tersimpan
+            </strong>
+            <p>
+              Pukul {timeText(savedTime)} WIB · Foto dan lokasi tercatat di sesi
+              demo ini.
+            </p>
+          </div>
+        </div>
+      )}
       <div className="rh-checkin-person">
         <span className="rh-employee-icon">
           <Fingerprint size={25} />
@@ -145,7 +208,14 @@ export function CameraAttendance({
               {entry.locIn}
             </small>
           )}
-          {flags.late > 0 && <small>Terlambat masuk {flags.late} menit</small>}
+          {flags.late > 0 && (
+            <small>
+              Terlambat masuk {flags.late} menit
+              <span className="rh-reason">
+                {entry.reasonIn || "Alasan belum dicatat"}
+              </span>
+            </small>
+          )}
         </div>
         <div>
           <small>Absen pulang</small>
@@ -157,7 +227,12 @@ export function CameraAttendance({
             </small>
           )}
           {flags.early > 0 && (
-            <small>Pulang lebih awal {flags.early} menit</small>
+            <small>
+              Pulang lebih awal {flags.early} menit
+              <span className="rh-reason">
+                {entry.reasonOut || "Alasan belum dicatat"}
+              </span>
+            </small>
           )}
         </div>
       </div>
@@ -171,6 +246,8 @@ export function CameraAttendance({
           className="rh-btn primary"
           onClick={() => {
             reset();
+            setReason("");
+            setReviewMinute(minutesNow(today));
             setOpen(true);
           }}
         >
@@ -184,7 +261,7 @@ export function CameraAttendance({
       </p>
       {open && (
         <Modal heading={action} onClose={() => setOpen(false)}>
-          <AttendanceClock compact />
+          <AttendanceClock compact onTick={syncMinute} />
           <p>Posisikan wajah di depan kamera, lalu ambil foto.</p>
           <div className="rh-camera">
             {photo ? (
@@ -205,6 +282,17 @@ export function CameraAttendance({
               ? "Lokasi tersedia · " + location
               : "Menunggu lokasi perangkat…"}
           </p>
+          {requiresReason && (
+            <label className="rh-note-field">
+              {reasonLabel} (wajib)
+              <textarea
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                required
+              />
+            </label>
+          )}
           {error && (
             <p className="rh-error" role="alert">
               {error}
@@ -235,7 +323,7 @@ export function CameraAttendance({
             ) : (
               <button
                 className="rh-btn primary"
-                disabled={!location}
+                disabled={!location || (requiresReason && !reason.trim())}
                 onClick={save}
               >
                 <CircleCheck size={16} />

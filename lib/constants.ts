@@ -450,6 +450,7 @@ export const HOME_MENU_ITEMS: HomeMenuItem[] = [
     // (kunci tema kartu di app/home/page.tsx). /piping (gambar isometrik jalur pipa air)
     // tetap bisa dibuka lewat URL langsung.
     { id: 'fitur-lanjutan', label: 'Cleaning UBB', description: 'Aplikasi CleanCheck untuk cleaning area UBB', icon: 'cleaning', path: 'https://utiliclean.netlify.app/', roles: 'all', featured: true },
+    { id: 'absensi', label: 'Absensi Karyawan', description: 'Absen masuk dan pulang, kehadiran tim & riwayat', icon: 'users', path: '/absensi', roles: 'all', featured: true },
     // /dashboard (data E-Logsheet APM via agen PC kantor) sengaja tidak punya kartu di sini
     // (30 Okt 2026); halamannya tetap bisa dibuka lewat URL langsung.
 ];

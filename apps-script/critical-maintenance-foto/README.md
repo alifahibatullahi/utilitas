@@ -189,3 +189,18 @@ izin baru. Kalau scope project bertambah, semua pemakai menu Upload Foto diminta
   `/critical-maintenance` langsung.
 - Foto disimpan di Cloudflare R2 lewat API web, bukan di Google Drive — jadi tidak ada
   file yang membebani kuota Drive pribadi operator.
+
+### Sinkronisasi harian kolom H ke storage
+
+Vercel Cron memanggil `GET /api/cron/sync-coal-arrivals` sekali sehari,
+dijadwalkan pukul 02.00 WIB (19.00 UTC). Jadwal berlaku pada deployment produksi.
+Vercel mengirim `CRON_SECRET` sebagai bearer token. Route memakai konfigurasi
+Google Sheets dan Supabase server yang juga dipakai aplikasi.
+
+Sinkronisasi membaca ulang catatan sejak 5 Desember 2026, tanggal rekonsiliasi
+awal. Nama, via, letak, tonase kumulatif dan status di H dipasangkan dengan
+tanggal di B dan shift di C. Selisih dari total shift sebelumnya masuk ke zona
+shift saat ini. “Open Storage sisi darat” dipetakan ke O6 (pilar 5–6).
+Menjalankan ulang catatan yang sama tidak menambah tonase lagi.
+Respons cron memuat jumlah perubahan dan nomor baris yang perlu diperiksa di
+`skipped`, misalnya saat lokasi belum dikenal atau total kumulatif menurun.

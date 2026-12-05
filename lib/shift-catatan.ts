@@ -338,6 +338,7 @@ export async function getShiftCatatanPerKolom(supabase: SupabaseClient, shiftRow
 export async function blokKedatanganShift(supabase: SupabaseClient, date: string, shift: string): Promise<string[]> {
     const { data: coalRows } = await supabase.from('coal_arrivals').select(KOLOM_KEDATANGAN_CATATAN)
         .eq('date', date).eq('shift', shift)
+        .or('keterangan.is.null,keterangan.not.like.Sinkron harian kolom H*')
         .order('created_at', { ascending: true });
     const barisShift = (coalRows ?? []) as unknown as BarisKedatanganCatatan[];
     // Tonase di blok = kumulatif per pengiriman, jadi butuh baris shift-shift lain dari

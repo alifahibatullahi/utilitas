@@ -600,6 +600,24 @@ async function resolveCatatanTab(sheets: ReturnType<typeof getSheetsClient>, for
     return title;
 }
 
+/** Tanggal, shift dan catatan batubara, sejajar dengan nomor baris asli. */
+export async function readCoalNotes() {
+    const sheets = getSheetsClient();
+    const tab = quoteTab(await resolveCatatanTab(sheets, true));
+    const { data } = await withRetry(() => sheets.spreadsheets.values.batchGet({
+        spreadsheetId: CATATAN_SPREADSHEET_ID,
+        ranges: [`${tab}!B:C`, `${tab}!H:H`],
+        valueRenderOption: 'FORMATTED_VALUE',
+    }), 'read coal arrival notes');
+    const dates = data.valueRanges?.[0]?.values ?? [];
+    return (data.valueRanges?.[1]?.values ?? []).map(([note], i) => ({
+        row: i + 1,
+        date: parseCatatanSheetDate(String(dates[i]?.[0] ?? '')),
+        shift: String(dates[i]?.[1] ?? '').trim().toLowerCase(),
+        text: stripCatatanMarkers(String(note ?? '')),
+    }));
+}
+
 /** Parse nilai kolom B ke ISO "YYYY-MM-DD". Terima "12 Juni 2026" (FORMATTED_VALUE
  *  dgn format Indonesia), "12/06/2026" / "1/6/2026" (D/M/YYYY locale id), dan ISO. */
 export function parseCatatanSheetDate(raw: string): string | null {

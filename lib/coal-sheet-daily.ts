@@ -36,13 +36,14 @@ function fields(text: string) {
     const value = (label: string) => text.match(new RegExp('^\\s*' + label + '\\s*:\\s*([^\\r\\n]+)', 'im'))?.[1].trim() ?? '';
     const via = normalize(value('Via'));
     const method = via === 'conveyor' ? 'conveyor' : via === 'dump truck' ? 'dump_truck' : null;
-    const amount = value('Tonase total') || value('Tonase');
-    const number = /^(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?\s*(?:t|ton)?$/i.exec(amount);
     const state = normalize(value('Status')).replace(/["\s]+$/, '');
+    const finished = ['selesai', 'finish'].includes(state);
+    const amount = (finished && value('Final Draught')) || value('Tonase total') || value('Tonase');
+    const number = /^(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?\s*(?:t|ton)?$/i.exec(amount);
     return {
         supplier: value('Nama'), zona: zones.get(normalizeZone(value('Letak'))),
         asal: via === 'darat' ? 'darat' : method ? 'tongkang' : null, metode_unloading: method,
-        status: ['ip', 'progres', 'in progress'].includes(state) ? 'progres' : ['selesai','finish'].includes(state) ? 'selesai' : null,
+        status: ['ip', 'progres', 'in progress'].includes(state) ? 'progres' : finished ? 'selesai' : null,
         total: number ? Number(number[1].replace(/\./g, '') + (number[2] ?? '').replace(',', '.')) : NaN,
     };
 }
@@ -56,7 +57,7 @@ export function planCoalSync(sheet: SheetRow[], existing: Arrival[], window: Coa
     const skipped: { row: number; reason: string }[] = [];
     const blocked = new Set<string>();
     const notes = sheet.filter(r => r.date && r.date >= start && r.date <= window.end && r.text.trim()).flatMap(r =>
-        r.text.split(/(?=^\s*Nama\s*:)/im).filter(t => /^\s*Nama\s*:/i.test(t))
+        r.text.replace(/[\u200B\u200C\u2060]/g, '').split(/(?=^\s*Nama\s*:)/im).filter(t => /^\s*Nama\s*:/i.test(t))
             .map(t => ({ ...fields(t), row: r.row, date: r.date!, shift: r.shift })));
     const slot = (r: typeof notes[number]) => [normalize(r.supplier), r.date, r.shift].join('|');
     const counts = new Map<string, number>();
@@ -83,40 +84,60 @@ export function planCoalSync(sheet: SheetRow[], existing: Arrival[], window: Coa
             || !Number.isFinite(n.total) || counts.get(slot(n)) !== 1) {
             skip('format, zona, atau identitas pengiriman ambigu'); continue;
         }
-        const history = [...records.values()].filter(r => normalize(r.supplier) === name && r.asal === n.asal);
-        const prior = history.filter(r => rank(r) < rank(n)).sort((a,b) => rank(a) - rank(b));
+        const named = [...records.values()].filter(r => normalize(r.supplier) === name);
+        const prior = named.filter(r => r.asal === n.asal && rank(r) < rank(n)).sort((a, b) => rank(a) - rank(b));
         const lastFinish = prior.findLastIndex(r => r.status === 'selesai');
         const shipment = prior.slice(lastFinish + 1);
         const baseline = shipment.reduce((sum, r) => sum + Number(r.ton), 0);
+        const same = named.filter(r => rank(r) === rank(n));
+        const shiftTotal = same.reduce((sum, r) => sum + Number(r.ton), 0);
+        const batchIds = new Set(same.map(r => r.batch_id));
+        const batchBaseline = prior.filter(r => batchIds.has(r.batch_id)).reduce((sum, r) => sum + Number(r.ton), 0);
+        const sameLocation = same.every(r => r.zona === n.zona && r.asal === n.asal);
+        // Blok dari menu dapat memuat kumulatif satu batch, khusus di zona itu.
+        const matchesFields = sameLocation && same.every(r =>
+            r.status === n.status && r.metode_unloading === n.metode_unloading);
+        const nativeBatch = same.length > 0 && same.every(r => !r.keterangan?.startsWith(origin));
+        if (nativeBatch && matchesFields && Math.abs(batchBaseline + shiftTotal - n.total) < 0.0005) continue;
+
         const delta = Math.round((n.total - baseline) * 1000) / 1000;
-        const same = history.filter(r => rank(r) === rank(n));
-        const id = uuid(n.supplier.toUpperCase() + '|' + n.date + '|' + n.shift);
-        const owned = same.find(r => r.id === id && r.keterangan?.startsWith(origin));
-        if (same.some(r => r !== owned)) {
-            const shiftTotal = same.reduce((sum, r) => sum + Number(r.ton), 0);
-            const batchIds = new Set(same.map(r => r.batch_id));
-            const batchBaseline = prior.filter(r => batchIds.has(r.batch_id)).reduce((sum, r) => sum + Number(r.ton), 0);
-            // Catatan dari menu merangkum satu batch. Catatan manual bisa merangkum
-            // seluruh tongkang, termasuk kedatangan sebelum pindah zona.
-            if (![baseline, batchBaseline].some(b => Math.abs(b + shiftTotal - n.total) < 0.0005)
-                || same.some(r => r.zona !== n.zona)) skip('berbeda dari kedatangan yang sudah tersimpan');
+        if (same.length > 1) {
+            if (!matchesFields || Math.abs(shiftTotal - delta) >= 0.0005) {
+                skip('lebih dari satu entri storage cocok; koreksi per entri tidak dapat ditentukan');
+            }
             continue;
         }
-        if (delta < 0 || (owned && owned.zona !== n.zona)) { skip('total menurun atau zona entri berubah'); continue; }
-        if (!shipment.length && n.status === 'selesai' && lastFinish >= 0) {
+        if (delta < 0) { skip('total kumulatif di bawah shift sebelumnya'); continue; }
+        const current = same[0];
+        if (current && matchesFields && Number(current.ton) === delta) continue;
+        if (!current && !shipment.length && n.status === 'selesai' && lastFinish >= 0) {
             skip('periksa identitas pengiriman yang sudah selesai'); continue;
         }
-        const lot = shipment.find(r => r.zona === n.zona);
+
+        // Kolom H menentukan isi baris yang cocok. Pertahankan id transaksi; saat
+        // lokasinya dikoreksi, hubungkan ke tumpukan di zona tujuan.
+        const id = current?.id ?? uuid(n.supplier.toUpperCase() + '|' + n.date + '|' + n.shift);
+        let lot = current && sameLocation ? current : shipment.find(r => r.zona === n.zona);
+        if (!lot) {
+            // Baris awal yang hilang bisa sudah mempunyai lanjutan di zona ini.
+            // Pakai batch yang tanggal masuknya mencakup shift yang dipulihkan.
+            const later = named.filter(r => r.asal === n.asal && r.zona === n.zona
+                && rank(r) > rank(n) && r.tanggal_masuk <= n.date);
+            if (new Set(later.map(r => r.batch_id)).size > 1) {
+                skip('beberapa tumpukan tujuan cocok'); continue;
+            }
+            lot = later[0];
+        }
+        const originalNote = current?.keterangan && !current.keterangan.startsWith(origin) ? current.keterangan : '';
         const next: Arrival = {
             id, supplier: n.supplier, date: n.date, shift: n.shift, zona: n.zona, status: n.status,
             asal: n.asal, metode_unloading: n.metode_unloading, ton: delta,
-            batch_id: owned?.batch_id ?? lot?.batch_id ?? uuid(id + '|' + n.zona),
-            tanggal_masuk: owned?.tanggal_masuk ?? lot?.tanggal_masuk ?? n.date,
-            keterangan: origin + ' · H' + n.row,
+            batch_id: lot?.batch_id ?? uuid(id + '|' + n.zona),
+            tanggal_masuk: lot?.tanggal_masuk ?? n.date,
+            keterangan: current?.keterangan?.startsWith(origin) ? current.keterangan
+                : [origin, originalNote, 'H' + n.row].filter(Boolean).join(' · '),
         };
-        if (!owned || owned.ton !== delta || owned.status !== n.status || owned.metode_unloading !== n.metode_unloading) {
-            writes.push(next);
-        }
+        writes.push(next);
         records.set(id, next);
     }
     return { writes: writes.filter(r => !blocked.has(normalize(r.supplier))), skipped };

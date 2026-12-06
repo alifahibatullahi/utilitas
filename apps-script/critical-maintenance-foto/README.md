@@ -205,6 +205,10 @@ yang sudah berjalan. Tanggal awal impor tetap 5 Desember 2026.
 Nama, via, letak, tonase kumulatif dan status di H dipasangkan dengan
 tanggal di B dan shift di C. Selisih dari total shift sebelumnya masuk ke zona
 shift saat ini. “Open Storage sisi darat” dipetakan ke O6 (pilar 5–6).
+Jika satu entri storage cocok dengan nama, tanggal dan shift, nilai di spreadsheet
+menjadi acuan untuk mengoreksi entri tersebut, termasuk saat zona berubah.
+Untuk status Selesai, angka Final Draught diutamakan sebagai total akhir.
+Tonase 8 Jam tidak ditambahkan lagi ke angka kumulatif.
 Menjalankan ulang catatan yang sama tidak menambah tonase lagi.
 Respons cron memuat jumlah perubahan dan nomor baris yang perlu diperiksa di
 `skipped`, misalnya saat lokasi belum dikenal atau total kumulatif menurun.

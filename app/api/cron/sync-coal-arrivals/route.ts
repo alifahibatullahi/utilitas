@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/whatsapp';
 import { readCoalNotes } from '@/lib/google-sheets';
-import { planCoalSync } from '@/lib/coal-sheet-daily';
+import { coalSyncWindow, planCoalSync } from '@/lib/coal-sheet-daily';
 import type { CoalArrivalRow } from '@/lib/supabase/types';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,8 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     try {
-        const notes = await readCoalNotes();
+        const window = coalSyncWindow();
+        const notes = await readCoalNotes(window);
         const db = createAdminClient();
         const arrivals: CoalArrivalRow[] = [];
         for (let start = 0; ; start += 1000) {
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
             arrivals.push(...data);
             if (data.length < 1000) break;
         }
-        const { writes, skipped } = planCoalSync(notes, arrivals);
+        const { writes, skipped } = planCoalSync(notes, arrivals, window);
         if (writes.length) {
             const { error } = await db.from('coal_arrivals').upsert(writes, { onConflict: 'id' });
             if (error) throw error;

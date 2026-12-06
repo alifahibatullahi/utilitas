@@ -2,12 +2,21 @@ import { createHash } from 'node:crypto';
 import { COAL_AREAS, labelLetakCatatan, rankShift, URUT_SHIFT, zonaIds } from './coal-storage';
 import type { ShiftKey } from './constants';
 import type { CoalArrivalRow } from './supabase/types';
+import { todayWIB } from './utils';
 
 type Arrival = Omit<CoalArrivalRow, 'operator_id' | 'created_at'>;
 type SheetRow = { row: number; date: string | null; shift: string; text: string };
 const origin = 'Sinkron harian kolom H';
 // Riwayat sebelum sinkronisasi pertama mencakup opname dan impor manual.
 const firstDate = '2026-12-05';
+export interface CoalSyncWindow { start: string; end: string }
+
+export function coalSyncWindow(end = todayWIB()): CoalSyncWindow {
+    const start = new Date(end + 'T00:00:00Z');
+    start.setUTCDate(start.getUTCDate() - 13);
+    return { start: start.toISOString().slice(0, 10), end };
+}
+
 const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const normalizeZone = (s: string) => normalize(s).replace(/closed/g, 'close').replace(/\s*[–—-]\s*/g, '-');
 const zones = new Map(COAL_AREAS.flatMap(area => zonaIds(area).map(id =>
@@ -40,12 +49,13 @@ function fields(text: string) {
 
 const rank = (r: { date: string; shift: string }) => rankShift(r.date, r.shift as ShiftKey);
 
-export function planCoalSync(sheet: SheetRow[], existing: Arrival[]) {
+export function planCoalSync(sheet: SheetRow[], existing: Arrival[], window: CoalSyncWindow) {
+    const start = window.start > firstDate ? window.start : firstDate;
     const records = new Map(existing.map(r => [r.id, r]));
     const writes: Arrival[] = [];
     const skipped: { row: number; reason: string }[] = [];
     const blocked = new Set<string>();
-    const notes = sheet.filter(r => r.date && r.date >= firstDate && r.text.trim()).flatMap(r =>
+    const notes = sheet.filter(r => r.date && r.date >= start && r.date <= window.end && r.text.trim()).flatMap(r =>
         r.text.split(/(?=^\s*Nama\s*:)/im).filter(t => /^\s*Nama\s*:/i.test(t))
             .map(t => ({ ...fields(t), row: r.row, date: r.date!, shift: r.shift })));
     const slot = (r: typeof notes[number]) => [normalize(r.supplier), r.date, r.shift].join('|');
@@ -55,6 +65,8 @@ export function planCoalSync(sheet: SheetRow[], existing: Arrival[]) {
     // Nama atau shift yang dikoreksi bisa menghasilkan id lain untuk sel yang sama.
     // Tahan pengiriman terkait sampai asal baris jelas agar stok lama tidak berlipat.
     for (const r of existing) {
+        // Baris di luar jendela tetap menjadi dasar tonase, tanpa pemeriksaan sumber sheet.
+        if (r.date < start || r.date > window.end) continue;
         if (!r.keterangan?.startsWith(origin) || counts.has([normalize(r.supplier), r.date, r.shift].join('|'))) continue;
         const oldRow = Number(r.keterangan.match(/H(\d+)$/)?.[1]);
         blocked.add(normalize(r.supplier));

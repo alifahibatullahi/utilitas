@@ -197,8 +197,12 @@ dijadwalkan pukul 02.00 WIB (19.00 UTC). Jadwal berlaku pada deployment produksi
 Vercel mengirim `CRON_SECRET` sebagai bearer token. Route memakai konfigurasi
 Google Sheets dan Supabase server yang juga dipakai aplikasi.
 
-Sinkronisasi membaca ulang catatan sejak 5 Desember 2026, tanggal rekonsiliasi
-awal. Nama, via, letak, tonase kumulatif dan status di H dipasangkan dengan
+Setiap run mencari tanggal di kolom B dari bawah tab Catatan yang berurutan
+berdasarkan tanggal. Kolom H dibaca hanya untuk 14 tanggal kalender terakhir
+(hari ini di WIB dan 13 hari sebelumnya). Koreksi sheet di luar rentang itu
+tidak diproses. Riwayat Supabase tetap menjadi dasar tonase untuk pengiriman
+yang sudah berjalan. Tanggal awal impor tetap 5 Desember 2026.
+Nama, via, letak, tonase kumulatif dan status di H dipasangkan dengan
 tanggal di B dan shift di C. Selisih dari total shift sebelumnya masuk ke zona
 shift saat ini. “Open Storage sisi darat” dipetakan ke O6 (pilar 5–6).
 Menjalankan ulang catatan yang sama tidak menambah tonase lagi.

@@ -10,6 +10,7 @@
  */
 
 import { google } from 'googleapis';
+import type { CoalSyncWindow } from './coal-sheet-daily';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
@@ -586,36 +587,76 @@ function quoteTab(title: string): string {
 
 let catatanTabTitleCache: string | null = null;
 
-/** Resolve judul tab dari gid (tahan rename tab). Cache per instance. */
-async function resolveCatatanTab(sheets: ReturnType<typeof getSheetsClient>, force = false): Promise<string> {
-    if (catatanTabTitleCache && !force) return catatanTabTitleCache;
+async function getCatatanGrid(sheets: ReturnType<typeof getSheetsClient>) {
     const meta = await withRetry(() => sheets.spreadsheets.get({
         spreadsheetId: CATATAN_SPREADSHEET_ID,
-        fields: 'sheets.properties(sheetId,title)',
+        fields: 'sheets.properties(sheetId,title,gridProperties(rowCount))',
     }), 'get catatan tab meta');
     const tab = meta.data.sheets?.find(s => s.properties?.sheetId === CATATAN_SHEET_GID);
     const title = tab?.properties?.title;
     if (!title) throw new Error(`Tab gid=${CATATAN_SHEET_GID} tidak ditemukan di spreadsheet catatan`);
+    const rowCount = tab?.properties?.gridProperties?.rowCount;
+    if (!rowCount) throw new Error('Jumlah baris tab Catatan tidak tersedia');
+    return { title, rowCount };
+}
+
+/** Resolve judul tab dari gid (tahan rename tab). Cache per instance. */
+async function resolveCatatanTab(sheets: ReturnType<typeof getSheetsClient>, force = false): Promise<string> {
+    if (catatanTabTitleCache && !force) return catatanTabTitleCache;
+    const { title } = await getCatatanGrid(sheets);
     catatanTabTitleCache = title;
     return title;
 }
 
-/** Tanggal, shift dan catatan batubara, sejajar dengan nomor baris asli. */
-export async function readCoalNotes() {
+/** Tanggal Catatan berurutan. Cari baris awal dari ekor lewat kolom B agar
+ *  baris kosong dan jumlah shift per hari tidak menggeser anchor. */
+export async function readCoalNotes(window: CoalSyncWindow) {
     const sheets = getSheetsClient();
-    const tab = quoteTab(await resolveCatatanTab(sheets, true));
+    const { title, rowCount } = await getCatatanGrid(sheets);
+    const tab = quoteTab(title);
+    const rows: number[] = [];
+    const blockSize = 64;
+    for (let end = rowCount; end > 0; end -= blockSize) {
+        const start = Math.max(1, end - blockSize + 1);
+        const range = `${tab}!B${start}:B${end}`;
+        const { data } = await withRetry(() => sheets.spreadsheets.values.get({
+            spreadsheetId: CATATAN_SPREADSHEET_ID, range, valueRenderOption: 'FORMATTED_VALUE',
+        }), 'locate coal notes');
+        let newestDate = '';
+        for (const [i, [raw]] of (data.values ?? []).entries()) {
+            const date = parseCatatanSheetDate(String(raw ?? ''));
+            if (!date) continue;
+            if (date > newestDate) newestDate = date;
+            if (date >= window.start && date <= window.end) rows.push(start + i);
+        }
+        if (newestDate && newestDate < window.start) break;
+    }
+    if (!rows.length) return [];
+
+    // Hanya minta shift dan catatan untuk tanggal dalam jendela. Pertahankan
+    // nomor baris sheet saat ada celah atau pergeseran baris.
+    const spans: { first: number; last: number }[] = [];
+    for (const row of rows.sort((a, b) => a - b)) {
+        const span = spans.at(-1);
+        if (span && span.last + 1 === row) span.last = row;
+        else spans.push({ first: row, last: row });
+    }
+    const ranges = spans.flatMap(({ first, last }) => [
+        `${tab}!B${first}:C${last}`, `${tab}!H${first}:H${last}`,
+    ]);
     const { data } = await withRetry(() => sheets.spreadsheets.values.batchGet({
-        spreadsheetId: CATATAN_SPREADSHEET_ID,
-        ranges: [`${tab}!B:C`, `${tab}!H:H`],
-        valueRenderOption: 'FORMATTED_VALUE',
-    }), 'read coal arrival notes');
-    const dates = data.valueRanges?.[0]?.values ?? [];
-    return (data.valueRanges?.[1]?.values ?? []).map(([note], i) => ({
-        row: i + 1,
-        date: parseCatatanSheetDate(String(dates[i]?.[0] ?? '')),
-        shift: String(dates[i]?.[1] ?? '').trim().toLowerCase(),
-        text: stripCatatanMarkers(String(note ?? '')),
-    }));
+        spreadsheetId: CATATAN_SPREADSHEET_ID, ranges, valueRenderOption: 'FORMATTED_VALUE',
+    }), 'read recent coal notes');
+    return spans.flatMap(({ first }, i) => {
+        const dates = data.valueRanges?.[2 * i]?.values ?? [];
+        const notes = data.valueRanges?.[2 * i + 1]?.values ?? [];
+        return dates.flatMap(([raw, shift], offset) => {
+            const date = parseCatatanSheetDate(String(raw ?? ''));
+            if (!date || date < window.start || date > window.end) return [];
+            return [{ row: first + offset, date, shift: String(shift ?? '').trim().toLowerCase(),
+                text: stripCatatanMarkers(String(notes[offset]?.[0] ?? '')) }];
+        });
+    });
 }
 
 /** Parse nilai kolom B ke ISO "YYYY-MM-DD". Terima "12 Juni 2026" (FORMATTED_VALUE

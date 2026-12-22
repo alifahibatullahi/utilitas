@@ -6,8 +6,8 @@
 // Empat sumber, satu hasil:
 //   coal_arrivals      kedatangan per shift; satu pengiriman yang berlanjut memakai
 //                      batch_id yang sama, jadi satu batch = SATU tumpukan di denah
-//   coal_lot_koreksi   koreksi manual dari denah; baris TERBARU per lot_id yang berlaku
-//   coal_loadings      pengerukan payloader per pilar; dikurangkan FIFO oleh lotsSisa()
+//   coal_lot_koreksi   koreksi manual dari denah; mengganti saldo lot pada akhir shift opname
+//   coal_loadings      pengerukan payloader per pilar; dikurangkan FIFO oleh hitungFifo()
 //   shift_esp_handling Total Loading yang diketik operator tiap shift — kalau shift itu
 //                      tak punya pilar, cuma mengisi Riwayat Loading, tidak mengurangi stok
 //
@@ -26,7 +26,7 @@ import { type AsalKedatangan, type CoalLoading, type CoalLot, type HopperKey, ty
 /**
  * Lantai riwayat loading yang ditarik, dalam hari.
  *
- * Batas sebenarnya dihitung dari basis tumpukan hidup paling tua (loading yang lebih
+ * Batas sebenarnya dihitung dari kedatangan atau opname pertama (loading yang lebih
  * tua dari itu tidak bisa mengurangi apa pun, jadi percuma ditarik). Lantai ini cuma
  * memastikan tabel Riwayat Loading tetap punya isi walau seluruh storage baru saja
  * di-opname. Jangan diganti jadi fetch tanpa batas.
@@ -34,7 +34,7 @@ import { type AsalKedatangan, type CoalLoading, type CoalLot, type HopperKey, ty
 const LANTAI_RIWAYAT_HARI = 60;
 
 export interface DenahData {
-    /** Tumpukan PENUH — belum dikurangi loading. Kurangi dengan lotsSisa(). */
+    /** Perubahan per shift. Satu lot bisa muncul berkali-kali sebelum dihitung FIFO. */
     lots: CoalLot[];
     loadings: CoalLoading[];
     /** ISO timestamp perubahan terakhir di seluruh denah; null = belum ada data. */
@@ -84,110 +84,85 @@ function iso(d: Date): string {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/**
- * Seluruh isi denah.
- *
- * Dua fase disengaja: kedatangan & koreksi ditarik penuh (keduanya kecil, dan
- * identitas tumpukan cuma bisa direkonstruksi dari riwayat utuh), baru setelah tahu
- * tumpukan mana yang hidup kita tahu sejauh mana loading perlu ditarik.
- */
-export async function fetchDenah(supabase: SupabaseClient): Promise<DenahData> {
-    const [kedatangan, koreksi] = await Promise.all([
-        supabase.from('coal_arrivals').select('*').order('created_at', { ascending: true }),
-        supabase.from('coal_lot_koreksi').select('*').order('created_at', { ascending: true }),
-    ]);
-    if (kedatangan.error) throw kedatangan.error;
-    if (koreksi.error) throw koreksi.error;
-
-    const barisKedatangan = (kedatangan.data ?? []) as CoalArrivalRow[];
-    const barisKoreksi = (koreksi.data ?? []) as CoalLotKoreksiRow[];
-
-    // ── Kelompokkan kedatangan per batch; itulah satuan "tumpukan" ──────────
-    const perBatch = new Map<string, CoalArrivalRow[]>();
-    for (const r of barisKedatangan) {
-        const daftar = perBatch.get(r.batch_id) ?? [];
-        daftar.push(r);
-        perBatch.set(r.batch_id, daftar);
+// Supabase membatasi jumlah baris per respons. Kalau halaman terakhir terlewat,
+// loading terbaru tidak terhitung dan tumpukan yang sudah habis bisa muncul lagi.
+async function semuaBaris<T>(halaman: (awal: number, akhir: number) => PromiseLike<{
+    data: T[] | null; error: unknown;
+}>): Promise<T[]> {
+    const ukuran = 1000;
+    const hasil: T[] = [];
+    for (;;) {
+        const { data, error } = await halaman(hasil.length, hasil.length + ukuran - 1);
+        if (error) throw error;
+        if (!data?.length) return hasil;
+        hasil.push(...data);
+        if (data.length < ukuran) return hasil;
     }
+}
 
-    // ── Koreksi yang berlaku = baris TERBARU per lot_id ─────────────────────
-    // Datanya sudah urut created_at menaik, jadi penulisan terakhir yang menang.
-    const berlaku = new Map<string, CoalLotKoreksiRow>();
-    for (const r of barisKoreksi) berlaku.set(r.lot_id, r);
+export async function fetchDenah(supabase: SupabaseClient): Promise<DenahData> {
+    const [barisKedatangan, barisKoreksi] = await Promise.all([
+        semuaBaris<CoalArrivalRow>((awal, akhir) => supabase.from('coal_arrivals')
+            .select('*').order('created_at').order('id').range(awal, akhir)),
+        semuaBaris<CoalLotKoreksiRow>((awal, akhir) => supabase.from('coal_lot_koreksi')
+            .select('*').order('created_at').order('id').range(awal, akhir)),
+    ]);
 
+    const lantai = new Date();
+    lantai.setDate(lantai.getDate() - LANTAI_RIWAYAT_HARI);
+    let batas = iso(lantai);
+
+    // Lanjutan menambah saldo batch hanya saat shift itu tiba. Baris penutup
+    // tanpa tonase tetap menentukan status pengiriman di editor.
     const lots: CoalLot[] = [];
-    for (const lotId of new Set([...perBatch.keys(), ...berlaku.keys()])) {
-        const k = berlaku.get(lotId);
-        if (k?.dihapus) continue;   // tumpukan dinyatakan sudah tidak ada di lapangan
-
-        // Baris kedatangan paling awal memegang identitas: form Handling mengunci
-        // supplier/zona/tanggal_masuk pada baris lanjutan, jadi yang pertama akurat.
-        const batch = (perBatch.get(lotId) ?? [])
-            .slice()
-            .sort((a, b) => rankShift(a.date, a.shift as ShiftKey) - rankShift(b.date, b.shift as ShiftKey));
-        const awal = batch[0];
-        if (!k && !awal) continue;  // tidak mungkin, tapi jangan bikin tumpukan hantu
-
-        let minRank: number;
-        let ton: number;
-        if (k) {
-            // Basis TEGAS SESUDAH: operator menghitung tumpukan SELAMA shift itu, jadi
-            // kejadian di shift yang sama sudah tercermin pada angka yang dia lihat.
-            minRank = rankShift(k.sejak_tanggal, k.sejak_shift as ShiftKey) + 1;
-            ton = Number(k.ton_dasar) + batch
-                .filter(r => rankShift(r.date, r.shift as ShiftKey) >= minRank)
-                .reduce((t, r) => t + Number(r.ton ?? 0), 0);
-        } else {
-            // Tanpa koreksi: basis INKLUSIF di kedatangan pertama — loading sebelum
-            // batubaranya ada tidak boleh menguranginya.
-            minRank = rankShift(awal.date, awal.shift as ShiftKey);
-            ton = batch.reduce((t, r) => t + Number(r.ton ?? 0), 0);
-        }
-
-        if (ton <= 0) continue;
-
-        const akhir = batch[batch.length - 1];
+    const terakhir = new Map<string, CoalArrivalRow>();
+    for (const r of barisKedatangan) {
+        const rank = rankShift(r.date, r.shift as ShiftKey);
+        const prev = terakhir.get(r.batch_id);
+        if (!prev || rank >= rankShift(prev.date, prev.shift as ShiftKey)) terakhir.set(r.batch_id, r);
+        if (!(Number(r.ton) > 0)) continue;
+        if (r.date < batas) batas = r.date;
         lots.push({
-            id: lotId,
-            zona: k?.zona ?? awal.zona,
-            supplier: k?.supplier ?? awal.supplier,
-            ton,
-            tanggal_masuk: k?.tanggal_masuk ?? awal.tanggal_masuk,
-            minRank,
-            sumber: k ? 'opname' : 'kedatangan',
-            diubahOleh: k?.operator_name,
-            diubahPada: k?.created_at,
-            adaPengirimanBerjalan: akhir?.status === 'progres',
+            id: r.batch_id, zona: r.zona, supplier: r.supplier, tanggal_masuk: r.tanggal_masuk,
+            ton: Number(r.ton), minRank: rank, sumber: 'kedatangan',
         });
     }
 
-    // ── Fase 2: loading secukupnya ──────────────────────────────────────────
-    // Loading yang lebih tua dari basis SEMUA tumpukan hidup tidak bisa mengurangi
-    // apa pun, jadi tidak perlu ditarik — kecuali sebagai riwayat untuk ditampilkan.
-    const lantai = new Date();
-    lantai.setDate(lantai.getDate() - LANTAI_RIWAYAT_HARI);
-    const tanggalTumpukanTertua = lots.reduce<string | null>(
-        (min, l) => (min === null || l.tanggal_masuk < min ? l.tanggal_masuk : min), null);
-    const batas = tanggalTumpukanTertua && tanggalTumpukanTertua < iso(lantai)
-        ? tanggalTumpukanTertua
-        : iso(lantai);
+    // Pertahankan saldo SEBELUM opname untuk mengalokasikan loading lama.
+    // Jika basis dimundurkan, tulisan terbaru menggantikan koreksi sejak basis itu.
+    const basis = new Map<string, number>();
+    const koreksiBerlaku: CoalLot[] = [];
+    for (const k of [...barisKoreksi].reverse()) {
+        const minRank = rankShift(k.sejak_tanggal, k.sejak_shift as ShiftKey) + 1;
+        if (minRank >= (basis.get(k.lot_id) ?? Infinity)) continue;
+        basis.set(k.lot_id, minRank);
+        if (k.sejak_tanggal < batas) batas = k.sejak_tanggal;
+        koreksiBerlaku.push({
+            id: k.lot_id, zona: k.zona, supplier: k.supplier, tanggal_masuk: k.tanggal_masuk,
+            ton: k.dihapus ? 0 : Number(k.ton_dasar), minRank, sumber: 'opname',
+            dihapus: k.dihapus, diubahOleh: k.operator_name, diubahPada: k.created_at,
+        });
+    }
+    lots.push(...koreksiBerlaku.reverse());
+    for (const lot of lots) {
+        if (lot.id) lot.adaPengirimanBerjalan = terakhir.get(lot.id)?.status === 'progres';
+    }
 
     // Dua sumber sekaligus: coal_loadings (sudah dipecah per pilar) dan Total Loading
     // yang diketik operator di laporan shift. Yang kedua cuma untuk riwayat — tanpa
     // pilar ia tidak ikut FIFO — jadi jendelanya cukup lantai tampilan, bukan `batas`.
-    const [hasilLoading, hasilShift] = await Promise.all([
-        supabase
+    const [barisPilar, hasilShift] = await Promise.all([
+        semuaBaris<CoalLoadingRow>((awal, akhir) => supabase
             .from('coal_loadings')
             .select('*')
             .gte('date', batas)
-            .order('date', { ascending: true }),
+            .order('date').order('id').range(awal, akhir)),
         supabase
             .from('shift_esp_handling')
             .select('loading, hopper, shift_reports!inner(date, shift, group_name)')
             .gte('shift_reports.date', iso(lantai))
             .not('loading', 'is', null),
     ]);
-    if (hasilLoading.error) throw hasilLoading.error;
     if (hasilShift.error) throw hasilShift.error;
 
     const barisShift = (hasilShift.data ?? []) as unknown as BarisLoadingShift[];
@@ -198,7 +173,6 @@ export async function fetchDenah(supabase: SupabaseClient): Promise<DenahData> {
         if (r.shift_reports.group_name) grupShift.set(kunciShift(r.shift_reports), r.shift_reports.group_name);
     }
 
-    const barisPilar = (hasilLoading.data ?? []) as CoalLoadingRow[];
     const loadings: CoalLoading[] = barisPilar.map(r => ({
         tanggal: r.date,
         shift: r.shift as ShiftKey,

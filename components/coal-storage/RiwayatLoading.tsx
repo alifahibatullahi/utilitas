@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import { SHIFT_OPTIONS, type ShiftKey } from '@/lib/constants';
 import {
-    CoalLoading, CoalLot, HOPPER_LABEL, HopperKey, Sorotan, TON_PER_SHOVEL,
-    daftarLoadingPerShift, formatTanggalPendek, formatTon,
+    LoadingShiftInfo, HOPPER_LABEL, HopperKey, Sorotan, TON_PER_SHOVEL,
+    formatTanggalPendek, formatTon,
 } from '@/lib/coal-storage';
 
 const TERCAKUP_OPNAME = 'Sudah tercakup dalam opname zona ini, jadi tidak lagi mengurangi denah';
@@ -48,15 +48,12 @@ const HOPPER_CHIP: Record<HopperKey, string> = {
  * Tonasenya turunan dari jumlah shovel (TON_PER_SHOVEL), jadi selalu ditulis
  * dengan "±" — yang dicatat operator adalah shovel, bukan timbangan.
  */
-export default function RiwayatLoading({ lots, loadings, warna, onSorot }: {
-    lots: CoalLot[];
-    loadings: CoalLoading[];
-    warna: Record<string, string>;
+export default function RiwayatLoading({ data, onSorot }: {
+    data: LoadingShiftInfo[];
     onSorot: (s: Sorotan | null) => void;
 }) {
     const [halaman, setHalaman] = useState(0);
 
-    const data = daftarLoadingPerShift(lots, loadings, warna);
     const jumlahHalaman = Math.max(1, Math.ceil(data.length / PER_HALAMAN));
     // Di-clamp saat dibaca, bukan lewat effect: kalau data menyusut setelah refetch,
     // halaman yang tersimpan tak boleh mendarat di halaman kosong.
@@ -141,10 +138,22 @@ export default function RiwayatLoading({ lots, loadings, warna, onSorot }: {
                                                         title={!tercakup && !p.berlaku ? TERCAKUP_OPNAME : undefined}
                                                         className={!tercakup && !p.berlaku ? 'opacity-45' : undefined}
                                                     >
-                                                        <span className="flex items-start gap-1.5">
-                                                            {p.warna && <span className="w-2 h-2 mt-1 rounded-[2px] shrink-0" style={{ background: p.warna }} />}
-                                                            <span className="font-semibold text-slate-900">{p.supplier ?? p.area?.singkat}</span>
-                                                        </span>
+                                                        {p.rincian.map(rincian => (
+                                                            <span key={rincian.supplier} className="flex items-start gap-1.5">
+                                                                <span className="w-2 h-2 mt-1 rounded-[2px] shrink-0" style={{ background: rincian.warna }} />
+                                                                <span className="font-semibold text-slate-900">
+                                                                    {rincian.supplier}
+                                                                    {(p.rincian.length > 1 || p.tanpaStok > 0) && (
+                                                                        <span className="font-normal text-slate-500"> ± {formatTon(rincian.ton)} t</span>
+                                                                    )}
+                                                                </span>
+                                                            </span>
+                                                        ))}
+                                                        {p.tanpaStok > 0 && p.berlaku && (
+                                                            <span className="block text-[11px] text-slate-500">
+                                                                Supplier tidak diketahui ± {formatTon(p.tanpaStok)} t
+                                                            </span>
+                                                        )}
                                                         <span className="block pl-3.5 text-[11px] text-slate-500">{p.labelZona}</span>
                                                     </li>
                                                 ))}

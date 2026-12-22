@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useOperator } from '@/hooks/useOperator';
 import { createClient } from '@/lib/supabase/client';
-import { COAL_AREAS, formatTanggal, lotsSisa, petaWarnaSupplier, Sorotan } from '@/lib/coal-storage';
+import { COAL_AREAS, formatTanggal, hitungFifo, kelompokkanLoading, petaWarnaSupplier, Sorotan } from '@/lib/coal-storage';
 import { fetchDenah, type DenahData } from '@/lib/coal-storage-query';
 import Toast from '@/components/ui/Toast';
 import RingkasanEstimasi from '@/components/coal-storage/RingkasanEstimasi';
@@ -78,8 +78,10 @@ function GuardedPage() {
     // daftar lot PENUH, bukan sisa: kalau tidak, warna supplier lain ikut
     // bergeser begitu satu supplier habis diambil.
     const warna = useMemo(() => petaWarnaSupplier(lots), [lots]);
-    // Yang ditampilkan di denah adalah stok nyata: penempatan masuk − loading.
-    const sisa = useMemo(() => lotsSisa(lots, data?.loadings ?? []), [lots, data]);
+    const { sisa, riwayat } = useMemo(() => {
+        const hasil = hitungFifo(lots, data?.loadings ?? [], warna);
+        return { sisa: hasil.sisa, riwayat: kelompokkanLoading(hasil.riwayat) };
+    }, [lots, data, warna]);
 
     // Belum login → ke halaman pilih operator dengan tujuan dititipkan di ?next=,
     // supaya link dari WA tetap mendarat di sini (pola /critical-maintenance).
@@ -170,13 +172,11 @@ function GuardedPage() {
                             <SupplierLegend lots={sisa} warna={warna} onSorot={setHighlight} />
 
                             {/* Dua tabel bersanding di bawah denah: kondisi sekarang (umur tiap
-                                tumpukan) dan apa yang sudah diambil (riwayat loading). Riwayat
-                                dapat daftar lot PENUH supaya tumpukan yang sudah habis pun masih
-                                bisa dikenali suppliernya. Di layar lebar baris keduanya
+                                tumpukan) dan apa yang sudah diambil (riwayat loading). Di layar lebar baris keduanya
                                 disejajarkan per indeks (useBarisSejajar). */}
                             <div ref={wadahTabel} className="grid gap-3 lg:grid-cols-2 mt-6">
                                 <UmurStok lots={sisa} warna={warna} onSorot={setHighlight} />
-                                <RiwayatLoading lots={lots} loadings={data?.loadings ?? []} warna={warna} onSorot={setHighlight} />
+                                <RiwayatLoading data={riwayat} onSorot={setHighlight} />
                             </div>
                         </>
                     )}

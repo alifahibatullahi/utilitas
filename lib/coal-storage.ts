@@ -83,11 +83,13 @@ export interface CoalLot {
     /**
      * Basis waktu: loading yang rank-nya di bawah ini TIDAK boleh mengurangi tumpukan
      * ini, karena sudah tercermin pada angka yang dinyatakan operator saat opname.
-     * Kosong = tanpa batas, yaitu perilaku murni-kejadian seperti sebelum ada koreksi.
+     * Kosong = tersedia sejak shift pertama tanggal masuk.
      */
     minRank?: number;
     /** 'opname' = tonasenya pernyataan operator; 'kedatangan' = murni dari laporan shift. */
     sumber?: 'kedatangan' | 'opname';
+    /** Opname penghapusan juga menutup batch untuk kedatangan lanjutan. */
+    dihapus?: boolean;
     diubahOleh?: string;
     diubahPada?: string;   // ISO timestamp
     /** Batch terakhirnya masih 'progres' — kedatangan berikutnya akan menambah tumpukan ini. */
@@ -423,76 +425,20 @@ export function tonKeluarZona(loadings: CoalLoading[], zonaId: string): number {
         .reduce((t, l) => t + l.shovel * TON_PER_SHOVEL, 0);
 }
 
-/**
- * Lot yang benar-benar masih ada di lapangan: penempatan masuk dikurangi loading.
- *
- * Pengurangannya FIFO per zona — tumpukan tertua di zona itu habis lebih dulu,
- * sesuai cara payloader mengeruk. Lot yang tersisa nol dibuang dari hasil, dan
- * loading yang melebihi isi zona di-clamp (tidak pernah membuat sisa negatif).
- *
- * Jalannya KRONOLOGIS, bukan sekadar menjumlahkan seluruh loading per zona: satu
- * loading cuma boleh memakan tumpukan yang sudah ada saat itu (rank >= minRank-nya).
- * Tanpa ini, tumpukan yang baru masuk hari ini ikut dikurangi loading bulan lalu —
- * tak kelihatan pada data contoh yang rapi, tapi salah begitu datanya mengalir terus.
- */
-export function lotsSisa(lots: CoalLot[], loadings: CoalLoading[]): CoalLot[] {
-    // Satu salinan per lot supaya sisanya bisa dikurangi tanpa menyentuh masukan.
-    const salinan = lots.map(lot => ({ ...lot }));
-
-    const perZona = new Map<string, typeof salinan>();
-    for (const lot of salinan) {
-        const daftar = perZona.get(lot.zona) ?? [];
-        daftar.push(lot);
-        perZona.set(lot.zona, daftar);
-    }
-    // FIFO: di dalam satu zona, tumpukan tertua dikeruk lebih dulu.
-    for (const daftar of perZona.values()) {
-        daftar.sort((a, b) => a.tanggal_masuk.localeCompare(b.tanggal_masuk));
-    }
-
-    const urut = [...loadings].sort(
-        (a, b) => rankShift(a.tanggal, a.shift) - rankShift(b.tanggal, b.shift));
-
-    for (const l of urut) {
-        // Loading tanpa pilar tidak boleh memakan tumpukan mana pun: menebak zonanya
-        // berarti mengarang stok.
-        if (!l.zona) continue;
-        const daftar = perZona.get(l.zona);
-        if (!daftar) continue;
-        const rank = rankShift(l.tanggal, l.shift);
-        let jatah = l.shovel * TON_PER_SHOVEL;
-        for (const lot of daftar) {
-            if (jatah <= 0) break;
-            // Tumpukan yang basisnya lebih baru dari loading ini dilewati: tonasenya
-            // dinyatakan operator SETELAH loading itu terjadi, jadi sudah memperhitungkannya.
-            if (lot.minRank !== undefined && rank < lot.minRank) continue;
-            const diambil = Math.min(jatah, lot.ton);
-            lot.ton -= diambil;
-            jatah -= diambil;
-        }
-        // Sisa jatah sengaja dibuang: loading yang melebihi isi zona tidak boleh negatif.
-    }
-
-    return salinan.filter(lot => lot.ton > 0);
-}
-
 export interface LoadingInfo {
     loading: CoalLoading;
     area: CoalArea | null;    // null = pilar belum dicatat
     labelZona: string;        // 'Closed · pilar 4–5' | 'pilar belum dicatat'
     grup: string;             // 'A'…'D'
     ton: number;              // shovel × TON_PER_SHOVEL
-    supplier: string | null;  // batubara siapa yang terkeruk di sana
+    /** Supplier pertama yang benar-benar diambil, null jika tidak ada alokasi. */
+    supplier: string | null;
     warna: string | null;
-    /**
-     * false = loading ini lebih tua dari opname terakhir di zonanya, jadi sudah tertutup
-     * opname itu. Barisnya tetap ditampilkan (itu kejadian nyata yang dilaporkan shift),
-     * hanya diredupkan supaya tidak dikira masih berpengaruh.
-     *
-     * Loading tanpa pilar selalu true: tidak ada opname yang bisa menutupnya. Ia memang
-     * tidak mengurangi denah, tapi karena tak ada pilarnya, bukan karena tertutup opname —
-     * dan meredupkannya akan meredupkan hampir seluruh isi tabel.
-     */
+    /** Semua supplier yang terambil di pilar ini, dalam urutan FIFO. */
+    rincian: { supplier: string; warna: string; ton: number }[];
+    /** Bagian laporan yang tidak memiliki stok asal tercatat. */
+    tanpaStok: number;
+    /** False bila pengambilan sudah tercakup dalam opname. */
     berlaku: boolean;
 }
 
@@ -512,55 +458,118 @@ export function rankShift(tanggal: string, shift: ShiftKey): number {
     return hari * 3 + (URUT_SHIFT[shift] ?? 0);
 }
 
+// Cegah sisa semu dari pembagian shovel dan pengurangan tonase desimal.
+const EPSILON_TON = 1e-9;
+
+function urutanMasuk(lot: CoalLot): number {
+    return lot.minRank ?? rankShift(lot.tanggal_masuk, 'malam');
+}
+
+function tertuaDulu(a: CoalLot, b: CoalLot): number {
+    return a.tanggal_masuk.localeCompare(b.tanggal_masuk) || urutanMasuk(a) - urutanMasuk(b);
+}
+
 /**
- * Riwayat loading, terbaru di atas.
- *
- * Supplier per baris ditebak dari lot TERTUA di zona itu — sama dengan urutan
- * FIFO yang dipakai lotsSisa, jadi titik warnanya sejalan dengan gundukan yang
- * memang berkurang di denah. Zona yang tak punya penempatan sama sekali
- * dibiarkan tanpa supplier (titik warnanya tidak digambar), begitu juga loading
- * yang pilarnya belum dicatat.
+ * Satu perhitungan untuk denah dan riwayat. Kedatangan tersedia sejak shift
+ * pelaporannya. Opname mengganti saldo satu lot mulai shift berikutnya, sehingga
+ * loading sebelumnya tetap mengambil dari lot yang ada pada saat itu.
  */
+export function hitungFifo(
+    lots: CoalLot[],
+    loadings: CoalLoading[],
+    peta = petaWarnaSupplier(lots),
+): { sisa: CoalLot[]; riwayat: LoadingInfo[] } {
+    const perubahan = [...lots].sort((a, b) => urutanMasuk(a) - urutanMasuk(b)
+        || Number(b.sumber === 'opname') - Number(a.sumber === 'opname'));
+    const opname = new Map<string, number>();
+    const awalOpname = new Map<string, number>();
+    for (const lot of perubahan) {
+        if (lot.sumber !== 'opname') continue;
+        if (lot.id) opname.set(lot.id, urutanMasuk(lot));
+        if (!awalOpname.has(lot.zona)) awalOpname.set(lot.zona, urutanMasuk(lot));
+    }
+
+    // Hanya tumpukan aktif yang masuk antrean pilar. Identitas batch disimpan
+    // terpisah agar lanjutan tetap mewarisi data hasil koreksi.
+    const perZona = new Map<string, Set<CoalLot>>();
+    const perBatch = new Map<string, CoalLot>();
+    let indeks = 0;
+    function terapkanSampai(rank: number) {
+        while (indeks < perubahan.length && urutanMasuk(perubahan[indeks]) <= rank) {
+            const lot = perubahan[indeks++];
+            const lama = lot.id ? perBatch.get(lot.id) : undefined;
+            let saldo: CoalLot;
+            if (lama && lot.sumber === 'kedatangan') {
+                if (lama.dihapus) continue;
+                saldo = lama;
+                saldo.ton += lot.ton;
+            } else {
+                if (lama) perZona.get(lama.zona)?.delete(lama);
+                saldo = { ...lot };
+                if (lot.id) perBatch.set(lot.id, saldo);
+            }
+            if (saldo.ton <= EPSILON_TON || saldo.dihapus) continue;
+            const aktif = perZona.get(saldo.zona) ?? new Set<CoalLot>();
+            aktif.add(saldo);
+            perZona.set(saldo.zona, aktif);
+        }
+    }
+
+    const urut = loadings.map(loading => ({ loading, rank: rankShift(loading.tanggal, loading.shift) }))
+        .sort((a, b) => a.rank - b.rank);
+    const riwayat = urut.map(({ loading, rank }) => {
+        terapkanSampai(rank);
+        const zona = loading.zona;
+        const ton = loading.shovel * TON_PER_SHOVEL;
+        let jatah = ton;
+        const terambil = new Map<string, number>();
+        let berlaku = false;
+        const aktif = zona ? perZona.get(zona) : undefined;
+        const tersedia = [...(aktif ?? [])].sort(tertuaDulu);
+        for (const lot of tersedia) {
+            if (!(jatah > EPSILON_TON)) break;
+            const ambil = Math.min(jatah, lot.ton);
+            lot.ton -= ambil;
+            if (lot.ton <= EPSILON_TON) {
+                lot.ton = 0;
+                aktif?.delete(lot);
+            }
+            jatah -= ambil;
+            terambil.set(lot.supplier, (terambil.get(lot.supplier) ?? 0) + ambil);
+            if (!lot.id || rank >= (opname.get(lot.id) ?? -Infinity)) berlaku = true;
+        }
+        // Sisa jatah tidak dibebankan ke pilar lain atau kedatangan berikutnya.
+        const rincian = [...terambil].map(([supplier, ton]) => ({
+            supplier, ton, warna: ambilWarna(peta, supplier),
+        }));
+        return {
+            loading,
+            area: zona ? areaOfZona(zona) : null,
+            labelZona: zona ? labelZonaPendek(zona) : 'pilar belum dicatat',
+            grup: loading.grup ?? getGroupForShift(loading.tanggal, loading.shift),
+            ton, rincian, tanpaStok: jatah > EPSILON_TON ? jatah : 0,
+            supplier: rincian[0]?.supplier ?? null,
+            warna: rincian[0]?.warna ?? null,
+            berlaku: rincian.length ? berlaku : !zona || rank >= (awalOpname.get(zona) ?? -Infinity),
+        };
+    });
+    terapkanSampai(Infinity);
+    const sisa = [...perZona.values()].flatMap(aktif => [...aktif]).sort(tertuaDulu);
+    riwayat.sort((a, b) => b.loading.tanggal.localeCompare(a.loading.tanggal)
+        || URUT_SHIFT[b.loading.shift] - URUT_SHIFT[a.loading.shift]);
+    return { sisa, riwayat };
+}
+
+export function lotsSisa(lots: CoalLot[], loadings: CoalLoading[]): CoalLot[] {
+    return hitungFifo(lots, loadings).sisa;
+}
+
 export function daftarLoading(
     lots: CoalLot[],
     loadings: CoalLoading[],
     petaWarna?: Record<string, string>,
 ): LoadingInfo[] {
-    const peta = petaWarna ?? petaWarnaSupplier(lots);
-    const tertua = new Map<string, string>();
-    for (const lot of [...lots].sort((a, b) => a.tanggal_masuk.localeCompare(b.tanggal_masuk))) {
-        if (!tertua.has(lot.zona)) tertua.set(lot.zona, lot.supplier);
-    }
-
-    // Basis paling longgar di tiap zona: kalau SATU tumpukan pun masih bisa dikeruk
-    // oleh loading serank itu, loadingnya masih berlaku. Zona tanpa tumpukan hidup
-    // tidak punya batas, jadi barisnya tidak diredupkan tanpa alasan.
-    const basisZona = new Map<string, number>();
-    for (const lot of lots) {
-        if (lot.minRank === undefined) { basisZona.set(lot.zona, -Infinity); continue; }
-        const kini = basisZona.get(lot.zona);
-        if (kini === undefined || lot.minRank < kini) basisZona.set(lot.zona, lot.minRank);
-    }
-
-    return [...loadings]
-        .sort((a, b) =>
-            b.tanggal.localeCompare(a.tanggal) || URUT_SHIFT[b.shift] - URUT_SHIFT[a.shift])
-        .map(loading => {
-            const zona = loading.zona;
-            const supplier = zona ? tertua.get(zona) ?? null : null;
-            const basis = zona ? basisZona.get(zona) : undefined;
-            return {
-                loading,
-                area: zona ? areaOfZona(zona) : null,
-                labelZona: zona ? labelZonaPendek(zona) : 'pilar belum dicatat',
-                grup: loading.grup ?? getGroupForShift(loading.tanggal, loading.shift),
-                ton: loading.shovel * TON_PER_SHOVEL,
-                supplier,
-                warna: supplier ? ambilWarna(peta, supplier) : null,
-                berlaku: basis === undefined
-                    || rankShift(loading.tanggal, loading.shift) >= basis,
-            };
-        });
+    return hitungFifo(lots, loadings, petaWarna).riwayat;
 }
 
 /** Satu shift loading: semua pilar yang dikeruknya digabung jadi satu baris. */
@@ -587,9 +596,13 @@ export function daftarLoadingPerShift(
     loadings: CoalLoading[],
     petaWarna?: Record<string, string>,
 ): LoadingShiftInfo[] {
+    return kelompokkanLoading(daftarLoading(lots, loadings, petaWarna));
+}
+
+export function kelompokkanLoading(riwayat: LoadingInfo[]): LoadingShiftInfo[] {
     const perShift = new Map<string, LoadingShiftInfo>();
     // daftarLoading sudah terurut terbaru di atas; Map menjaga urutan kemunculan.
-    for (const info of daftarLoading(lots, loadings, petaWarna)) {
+    for (const info of riwayat) {
         const { tanggal, shift, hopper } = info.loading;
         const kunci = `${tanggal}|${shift}`;
         let baris = perShift.get(kunci);

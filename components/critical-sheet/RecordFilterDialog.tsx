@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import EquipmentFilter, { type EquipmentCatalog } from './EquipmentFilter';
 import type { SheetFilters } from '@/lib/critical-sheet-filters';
 
 const STATUS = { open: 'Open', ip: 'In Progress', ok: 'Selesai' };
@@ -39,10 +38,9 @@ interface FilterDialogProps {
     filters: SheetFilters;
     onApply: (filters: SheetFilters) => void;
     onClose: () => void;
-    catalog?: EquipmentCatalog;
 }
 
-export default function RecordFilterDialog({ filters, onApply, onClose, catalog }: FilterDialogProps) {
+export default function RecordFilterDialog({ filters, onApply, onClose }: FilterDialogProps) {
     const dialog = useRef<HTMLDialogElement>(null);
     const scopeList = useId();
     const [draft, setDraft] = useState(filters);
@@ -78,10 +76,6 @@ export default function RecordFilterDialog({ filters, onApply, onClose, catalog 
                     </button>
                 </div>
                 <div className="space-y-3 sm:space-y-4 px-5 py-3 sm:py-4 text-sm font-bold">
-                    {catalog && (
-                        <EquipmentFilter catalog={catalog} equipment={draft.equipment} variant={draft.variant}
-                            onChange={(equipment, variant) => setDraft({ ...draft, equipment, variant })} />
-                    )}
                     <label className="block">Status
                         <select className={FIELD} value={draft.status ?? ''} onChange={e => setDraft({ ...draft, status: (e.target.value || undefined) as SheetFilters['status'] })}>
                             <option value="">Semua status</option>

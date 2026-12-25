@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { SheetFilters } from '@/lib/critical-sheet-filters';
-import type { EquipmentCatalog } from './EquipmentFilter';
+import EquipmentFilter, { type EquipmentCatalog } from './EquipmentFilter';
 import RecordFilterDialog, { filterLabels, withoutFilter } from './RecordFilterDialog';
 import { kindActiveClass } from './SheetBadges';
 import type { RecordKind, RecordQuery } from './types';
@@ -100,10 +100,12 @@ export default function SheetFilterBar({
 }: SheetFilterBarProps) {
     const [open, setOpen] = useState(false);
     const active = filterLabels(filters);
+    const otherFilters = withoutFilter(filters, 'equipment');
+    const otherCount = active.filter(([key]) => key !== 'equipment').length;
 
     return (
         <div className="sticky top-0 z-20 bg-neutral-50 py-2 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex flex-wrap items-center gap-2">
                 <div className="relative min-w-0 flex-1">
                     <span aria-hidden="true" className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none" style={{ fontSize: 18 }}>search</span>
                     <input
@@ -115,12 +117,17 @@ export default function SheetFilterBar({
                         className="w-full pl-9 pr-3 h-12 sm:h-11 text-ellipsis placeholder:text-sm rounded-xl border border-neutral-300 bg-white text-base sm:text-sm text-neutral-800 placeholder-neutral-400 outline-none focus:ring-2 focus:ring-neutral-400/40 focus:border-neutral-400 transition-all"
                     />
                 </div>
+                {catalog && (
+                    <EquipmentFilter catalog={catalog} equipment={filters.equipment} variant={filters.variant}
+                        onChange={(equipment, variant) => onFiltersChange({ ...otherFilters, equipment, variant })} />
+                )}
                 <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}
-                    className={`sm:order-last flex shrink-0 items-center gap-1.5 h-12 sm:h-11 border rounded-xl px-3 text-sm font-bold cursor-pointer ${active.length
+                    className={`sm:order-last flex shrink-0 items-center gap-1.5 h-12 sm:h-11 border rounded-xl px-3 text-sm font-bold cursor-pointer ${otherCount
                         ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
                         : 'bg-white border-neutral-300 text-neutral-700 hover:bg-neutral-100'}`}>
                     <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 18 }}>tune</span>
-                    Filter{active.length > 0 && ` (${active.length})`}
+                    <span className={catalog ? 'max-[380px]:sr-only' : ''}>Filter</span>
+                    {otherCount > 0 && `(${otherCount})`}
                 </button>
                 <div role="group" aria-label="Jenis riwayat" className="flex w-full sm:w-auto h-11 rounded-xl border border-neutral-300 bg-white overflow-hidden shrink-0">
                     {([
@@ -159,8 +166,11 @@ export default function SheetFilterBar({
                     )}
                 </div>
             )}
-            {open && <RecordFilterDialog filters={filters} catalog={catalog} onClose={() => setOpen(false)}
-                onApply={next => { setOpen(false); onFiltersChange(next); }} />}
+            {open && <RecordFilterDialog filters={otherFilters} onClose={() => setOpen(false)}
+                onApply={next => {
+                    setOpen(false);
+                    onFiltersChange({ ...next, equipment: filters.equipment, variant: filters.variant });
+                }} />}
         </div>
     );
 }

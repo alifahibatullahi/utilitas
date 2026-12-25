@@ -157,6 +157,26 @@ export interface FeedPage {
     fetchedAt: string | null;
 }
 
+interface RecordFilters {
+    kind?: 'all' | 'critical' | 'maintenance';
+    q?: string;
+}
+
+/** Daftar utama dan riwayat item memakai pencarian yang sama, sebelum paginasi. */
+function filteredRows(
+    supabase: SupabaseClient,
+    columns: string,
+    { kind = 'all', q = '' }: RecordFilters,
+    options: { count?: 'exact'; head?: boolean } = {},
+) {
+    let query = supabase.from('critical_sheet_rows').select(columns, options);
+    if (kind !== 'all') query = query.eq('kind', kind);
+    for (const token of normSearch(q).split(' ').filter(Boolean)) {
+        query = query.ilike('search', `%${escapeLike(token)}%`);
+    }
+    return query;
+}
+
 /**
  * Satu halaman daftar record. Urutannya menyamai feed in-memory yang lama: tanggal
  * terbaru dulu, yang tak bertanggal paling akhir, critical sebelum maintenance pada
@@ -174,16 +194,7 @@ export async function queryRecentFeed(opts: {
     const supabase = createAdmin();
     const start = (opts.page - 1) * opts.pageSize;
 
-    let query = supabase
-        .from('critical_sheet_rows')
-        .select(KOLOM, { count: 'exact' });
-
-    if (opts.kind !== 'all') query = query.eq('kind', opts.kind);
-    for (const token of normSearch(opts.q).split(' ').filter(Boolean)) {
-        query = query.ilike('search', `%${escapeLike(token)}%`);
-    }
-
-    const { data, error, count } = await query
+    const { data, error, count } = await filteredRows(supabase, KOLOM, opts, { count: 'exact' })
         .order('tanggal', { ascending: false, nullsFirst: false })
         .order('kind', { ascending: true })
         .order('row_index', { ascending: false })
@@ -218,30 +229,29 @@ export async function queryRecentFeed(opts: {
  */
 export async function queryItemDetail(
     key: string,
-    opts: { page?: number; pageSize?: number } = {},
+    opts: RecordFilters & { page?: number; pageSize?: number } = {},
 ): Promise<ItemDetail | null> {
     const supabase = createAdmin();
     const pageSize = Math.min(Math.max(1, Math.trunc(opts.pageSize ?? 50)), 200);
     const page = Math.max(1, Math.trunc(opts.page ?? 1));
     const from = (page - 1) * pageSize;
 
-    const halaman = supabase
-        .from('critical_sheet_rows')
-        .select(KOLOM_ITEM, { count: 'exact' })
+    const halaman = filteredRows(supabase, KOLOM_ITEM, opts)
         .contains('item_keys', [key])
         .order('tanggal', { ascending: false, nullsFirst: false })
+        .order('kind', { ascending: true })
         .order('row_index', { ascending: false })
         .range(from, from + pageSize - 1);
 
-    const hitung = (kind: 'critical' | 'maintenance') => supabase
-        .from('critical_sheet_rows')
-        .select('kind', { count: 'exact', head: true })
-        .contains('item_keys', [key])
-        .eq('kind', kind);
+    const hitung = async (kind: DbRow['kind']) => {
+        if (opts.kind && opts.kind !== 'all' && opts.kind !== kind) return 0;
+        const { count, error } = await filteredRows(supabase, 'kind', { kind, q: opts.q }, { count: 'exact', head: true })
+            .contains('item_keys', [key]);
+        if (error) throw error;
+        return count ?? 0;
+    };
 
-    const [hal, nC, nM] = await Promise.all([halaman, hitung('critical'), hitung('maintenance')]);
-    if (nC.error) throw nC.error;
-    if (nM.error) throw nM.error;
+    const [hal, totalCritical, totalMaintenance] = await Promise.all([halaman, hitung('critical'), hitung('maintenance')]);
 
     // PostgREST membalas 416 (PGRST103) begitu AWAL rentangnya melewati jumlah baris —
     // bukan halaman kosong, tapi error. Nomor halaman di luar jangkauan bisa datang dari
@@ -251,20 +261,18 @@ export async function queryItemDetail(
     if (hal.error && !diLuarJangkauan) throw hal.error;
 
     const rows = diLuarJangkauan ? [] : ((hal.data ?? []) as unknown as DbRow[]);
-    const total = diLuarJangkauan
-        ? (nC.count ?? 0) + (nM.count ?? 0)
-        : (hal.count ?? rows.length);
-    if (total === 0) return null;
+    const total = totalCritical + totalMaintenance;
 
-    // Identitas item diambil dari baris mana pun miliknya. Halaman yang kebetulan kosong
-    // (nomor halaman melewati batas setelah data menyusut) tetap harus tahu nama itemnya.
+    // Saat filter tidak cocok atau halaman melewati batas, cari identitas tanpa filter.
+    // Hanya item yang benar-benar tidak ada yang menghasilkan 404.
     let contoh: Pick<DbRow, 'item' | 'code'> | undefined = rows[0];
     if (!contoh) {
-        const { data } = await supabase
+        const { data, error } = await supabase
             .from('critical_sheet_rows')
             .select('item, code')
             .contains('item_keys', [key])
             .limit(1);
+        if (error) throw error;
         contoh = ((data ?? []) as unknown as DbRow[])[0];
     }
     if (!contoh) return null;
@@ -278,8 +286,8 @@ export async function queryItemDetail(
         criticals: rows.filter(r => r.kind === 'critical').map(toCriticalRow),
         maintenances: rows.filter(r => r.kind === 'maintenance').map(toMaintenanceRow),
         total,
-        totalCritical: nC.count ?? 0,
-        totalMaintenance: nM.count ?? 0,
+        totalCritical,
+        totalMaintenance,
         page,
         pageSize,
     };

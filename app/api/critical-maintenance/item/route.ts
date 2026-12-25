@@ -1,7 +1,6 @@
 /**
- * GET /api/critical-maintenance/item?key=<itemKey>&page=&pageSize= — SATU HALAMAN riwayat
- * satu item (critical & maintenance, dua list terpisah dan tidak dihubungkan), ditambah
- * hitungan total dan baris berfotonya untuk galeri sidebar.
+ * GET /api/critical-maintenance/item?key=<itemKey>&kind=all|critical|maintenance&q=&page=&pageSize=
+ * Satu halaman riwayat item dan hitungan per jenis sesuai filter.
  *
  * Berhalaman sejak Agt 2026: memulangkan seluruh riwayat sekaligus berarti 679 KB untuk
  * item tersibuk, dan halaman ini dimuat di belakang pop up upload foto.
@@ -18,9 +17,12 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: 'Parameter key wajib' }, { status: 400 });
         }
 
-        const page = Number(sp.get('page'));
-        const pageSize = Number(sp.get('pageSize'));
+        const kind = sp.get('kind');
+        const page = Number(sp.get('page') ?? 1);
+        const pageSize = Number(sp.get('pageSize') ?? 50);
         const detail = await queryItemDetail(key, {
+            kind: kind === 'critical' || kind === 'maintenance' ? kind : 'all',
+            q: (sp.get('q') ?? '').trim(),
             page: Number.isFinite(page) ? page : undefined,
             pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
         });

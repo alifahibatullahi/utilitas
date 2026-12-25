@@ -722,7 +722,7 @@ export interface ItemDetail {
     /** SATU halaman riwayat, sudah terurut terbaru dulu — bukan seluruh riwayat item. */
     criticals: CriticalRow[];
     maintenances: MaintenanceRow[];
-    /** Jumlah SELURUH record item ini, untuk paginasi & badge hitungan. */
+    /** Jumlah record item yang cocok dengan filter di semua halaman. */
     total: number;
     totalCritical: number;
     totalMaintenance: number;

@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ItemDetailResponse, RecentEntry, SheetPhoto } from './types';
+import type { RecentEntry, RecordQuery, SheetPhoto } from './types';
 import { fetchItemDetail, fetchSheetPhotos, itemLabel } from './types';
 import ItemSpecSection from './ItemSpecSection';
 import ItemPhotoGallery from './ItemPhotoGallery';
-import { SheetPagination } from './SheetFilterBar';
+import SheetFilterBar, { SheetPagination, useSheetRecords } from './SheetFilterBar';
 import RecordPhotoModal, { photoTargetOf, type PhotoRecordTarget } from './RecordPhotoModal';
 import { C, RecordCards, RecordTable, rowKey, type RowActions } from './RecordColumns';
 
@@ -38,24 +38,12 @@ const PAGE_SIZE = 50;
  * yang bisa saja di luar jangkauannya.
  */
 export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailProps) {
-    const [data, setData] = useState<ItemDetailResponse | null>(null);
-    const [page, setPage] = useState(1);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const fetchPage = useCallback((query: RecordQuery) => fetchItemDetail(itemKey, query), [itemKey]);
+    const { data, loading, error, params, setPage, filterProps } = useSheetRecords(fetchPage, PAGE_SIZE, reloadKey);
+    const filtered = params.kind !== 'all' || !!params.q;
     const [photos, setPhotos] = useState<SheetPhoto[]>([]);
     /** Kunci baris yang modalnya terbuka: `kind:rowIndex`, atau uid bila datang dari deep-link. */
     const [openUid, setOpenUid] = useState<string | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        setLoading(true);
-        setError(null);
-        fetchItemDetail(itemKey, { page, pageSize: PAGE_SIZE, bust: reloadKey || undefined })
-            .then(d => { if (!cancelled) setData(d); })
-            .catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : 'Gagal memuat'); })
-            .finally(() => { if (!cancelled) setLoading(false); });
-        return () => { cancelled = true; };
-    }, [itemKey, page, reloadKey]);
 
     /**
      * Riwayat item = SATU daftar gabungan critical + maintenance, terbaru dulu.
@@ -107,7 +95,6 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
     const uidsHalaman = useMemo(() => records.map(r => r.uid).filter(Boolean).join(','), [records]);
 
     useEffect(() => {
-        if (!uidsHalaman) { setPhotos([]); return; }
         let cancelled = false;
         fetchSheetPhotos(uidsHalaman.split(','))
             .then(p => { if (!cancelled) setPhotos(p); })
@@ -160,7 +147,7 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
 
             {loading && !data ? (
                 <div className="py-12 text-center text-sm text-neutral-400 font-medium">Memuat item…</div>
-            ) : error ? (
+            ) : error && !data ? (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 font-medium">{error}</div>
             ) : data && (
                 <>
@@ -178,9 +165,7 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                     <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
                         {/* Kolom utama: riwayat gabungan critical + maintenance */}
                         <div className="flex-1 min-w-0 w-full space-y-3">
-                            {/* Hitungannya SELURUH riwayat item, bukan isi halaman ini —
-                                itulah angka yang dicari operator saat membuka sebuah item. */}
-                            <div className="flex items-center gap-3 flex-wrap px-0.5">
+                            <div className="flex items-center gap-3 flex-wrap px-0.5" aria-live="polite" aria-busy={loading}>
                                 <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-500">
                                     Riwayat ({data.total})
                                 </h3>
@@ -194,9 +179,15 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                 </span>
                             </div>
 
-                            {records.length === 0 ? (
+                            <SheetFilterBar {...filterProps} placeholder="Cari uraian atau notifikasi…" />
+
+                            {error ? (
+                                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 font-medium">{error}</div>
+                            ) : records.length === 0 ? (
                                 <div className="py-8 text-center text-sm text-neutral-400 font-medium">
-                                    Belum ada riwayat critical maupun maintenance untuk item ini.
+                                    {loading ? 'Memuat riwayat…' : filtered
+                                        ? 'Tidak ada riwayat yang sesuai dengan filter atau pencarian.'
+                                        : 'Belum ada riwayat critical maupun maintenance untuk item ini.'}
                                 </div>
                             ) : (
                                 // Diredupkan selagi halaman berikutnya datang, bukan diganti
@@ -212,7 +203,7 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                 </div>
                             )}
 
-                            <SheetPagination page={page} total={data.total} pageSize={PAGE_SIZE} onPage={setPage} />
+                            {!error && <SheetPagination page={params.page} total={data.total} pageSize={PAGE_SIZE} onPage={setPage} disabled={loading} />}
                         </div>
 
                         {/* Sidebar kanan: spesifikasi + foto. Sengaja lebih ramping dari
@@ -227,9 +218,9 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                 <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-500 flex items-center gap-1.5 mb-3">
                                     <span className="material-symbols-outlined text-neutral-400" style={{ fontSize: 16 }}>photo_library</span>
                                     Foto
-                                    {data.total > PAGE_SIZE && (
+                                    {(filtered || data.total > PAGE_SIZE) && (
                                         <span className="font-semibold normal-case tracking-normal text-neutral-400">
-                                            · halaman ini
+                                            · {data.total > PAGE_SIZE ? 'halaman ini' : 'sesuai filter'}
                                         </span>
                                     )}
                                 </h3>

@@ -256,6 +256,8 @@ export function readPhotoFocus(sp: { get(name: string): string | null }): PhotoF
 
 // ─── Fetch helpers ───────────────────────────────────────────────────────────
 
+export type RecordKind = 'all' | RecentEntry['kind'];
+
 /**
  * `bust` diisi HANYA setelah "Perbarui data" (atau `?refresh=1` dari spreadsheet).
  *
@@ -265,9 +267,15 @@ export function readPhotoFocus(sp: { get(name: string): string | null }): PhotoF
  * lama, dan tombolnya terasa tidak mempan. Dengan `t` yang berbeda, permintaannya jadi
  * URL baru dan route membalas `no-store`.
  */
-export async function fetchRecent(params: {
-    kind?: 'all' | 'critical' | 'maintenance'; q?: string; page?: number; pageSize?: number; bust?: number;
-}): Promise<RecentResponse> {
+export interface RecordQuery {
+    kind?: RecordKind;
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    bust?: number;
+}
+
+export async function fetchRecent(params: RecordQuery): Promise<RecentResponse> {
     const qs = new URLSearchParams();
     if (params.kind) qs.set('kind', params.kind);
     if (params.q) qs.set('q', params.q);
@@ -282,9 +290,11 @@ export async function fetchRecent(params: {
 
 export async function fetchItemDetail(
     key: string,
-    opts: { page?: number; pageSize?: number; bust?: number } = {},
+    opts: RecordQuery = {},
 ): Promise<ItemDetailResponse> {
     const qs = new URLSearchParams({ key });
+    if (opts.kind && opts.kind !== 'all') qs.set('kind', opts.kind);
+    if (opts.q) qs.set('q', opts.q);
     if (opts.page) qs.set('page', String(opts.page));
     if (opts.pageSize) qs.set('pageSize', String(opts.pageSize));
     if (opts.bust) qs.set('t', String(opts.bust));

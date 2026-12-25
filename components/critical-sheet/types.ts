@@ -1,3 +1,5 @@
+import type { RecordFilters } from '@/lib/critical-sheet-filters';
+
 /** Tipe client untuk viewer /critical-maintenance (item-centric; mirror payload API). */
 
 /**
@@ -55,6 +57,8 @@ export interface ItemDetailResponse {
     total: number;
     totalCritical: number;
     totalMaintenance: number;
+    pendingCount: number;
+    lastMaintenanceDate: string | null;
     page: number;
     pageSize: number;
     fetchedAt: string;
@@ -267,21 +271,26 @@ export type RecordKind = 'all' | RecentEntry['kind'];
  * lama, dan tombolnya terasa tidak mempan. Dengan `t` yang berbeda, permintaannya jadi
  * URL baru dan route membalas `no-store`.
  */
-export interface RecordQuery {
-    kind?: RecordKind;
-    q?: string;
+export interface RecordQuery extends RecordFilters {
     page?: number;
     pageSize?: number;
     bust?: number;
 }
 
-export async function fetchRecent(params: RecordQuery): Promise<RecentResponse> {
+function recordParams(params: RecordQuery, defaultSize: number) {
     const qs = new URLSearchParams();
-    if (params.kind) qs.set('kind', params.kind);
-    if (params.q) qs.set('q', params.q);
+    for (const key of ['kind', 'q', 'status', 'scope', 'period', 'from', 'to', 'documentation'] as const) {
+        const value = params[key];
+        if (value) qs.set(key, value);
+    }
     qs.set('page', String(params.page ?? 1));
-    qs.set('pageSize', String(params.pageSize ?? 20));
+    qs.set('pageSize', String(params.pageSize ?? defaultSize));
     if (params.bust) qs.set('t', String(params.bust));
+    return qs;
+}
+
+export async function fetchRecent(params: RecordQuery): Promise<RecentResponse> {
+    const qs = recordParams(params, 20);
     const res = await fetch(`/api/critical-maintenance/recent?${qs.toString()}`);
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? 'Gagal memuat aktivitas terbaru');
@@ -292,12 +301,8 @@ export async function fetchItemDetail(
     key: string,
     opts: RecordQuery = {},
 ): Promise<ItemDetailResponse> {
-    const qs = new URLSearchParams({ key });
-    if (opts.kind && opts.kind !== 'all') qs.set('kind', opts.kind);
-    if (opts.q) qs.set('q', opts.q);
-    if (opts.page) qs.set('page', String(opts.page));
-    if (opts.pageSize) qs.set('pageSize', String(opts.pageSize));
-    if (opts.bust) qs.set('t', String(opts.bust));
+    const qs = recordParams(opts, 50);
+    qs.set('key', key);
     const res = await fetch(`/api/critical-maintenance/item?${qs.toString()}`);
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? 'Gagal memuat detail item');

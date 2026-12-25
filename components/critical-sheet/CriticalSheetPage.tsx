@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import RecordBrowser from './RecordBrowser';
 import ItemDetail from './ItemDetail';
@@ -41,8 +41,12 @@ export default function CriticalSheetPage() {
 
     const onMeta = useCallback((at: string) => setFetchedAt(at), []);
 
-    // Reset stempel waktu saat pindah antara list ↔ detail (masing-masing punya fetchedAt sendiri).
-    useEffect(() => { setFetchedAt(null); }, [activeKey]);
+    // Pertahankan daftar asal selama detail terbuka. Tautan langsung ke item
+    // tidak perlu memuat daftar di belakangnya.
+    const [listScroll, setListScroll] = useState<number | null>(null);
+    useLayoutEffect(() => {
+        if (listScroll !== null) window.scrollTo({ top: activeKey ? 0 : listScroll, behavior: 'instant' });
+    }, [activeKey, listScroll]);
 
     /**
      * Buang param sekali-pakai dari URL tanpa menambah entri history.
@@ -101,10 +105,12 @@ export default function CriticalSheetPage() {
     }, []);
 
     function selectItem(key: string) {
-        router.push(`/critical-maintenance?item=${encodeURIComponent(key)}`);
+        setListScroll(window.scrollY);
+        router.push(`/critical-maintenance?item=${encodeURIComponent(key)}`, { scroll: false });
     }
     function back() {
-        router.push('/critical-maintenance');
+        if (listScroll !== null) router.back();
+        else router.replace('/critical-maintenance');
     }
 
     async function handleRefresh() {
@@ -116,12 +122,12 @@ export default function CriticalSheetPage() {
         setRefreshing(false);
     }
 
-    const stamp = fetchedAt
+    const stamp = !activeKey && fetchedAt
         ? new Date(fetchedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
         : null;
 
     return (
-        <div className="min-h-screen bg-neutral-50">
+        <div className="light-canvas min-h-screen bg-neutral-50">
             {/* Kedua tampilan sama-sama tabel berkolom; halaman item malah harus berbagi
                 baris dengan sidebar spesifikasi, jadi lebarnya tidak boleh disempitkan. */}
             <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
@@ -183,19 +189,14 @@ export default function CriticalSheetPage() {
                 {/* Halaman item memuat datanya SEKALIGUS dengan pop up di atasnya — sejak
                     riwayatnya berhalaman (50 record), ongkosnya kecil dan operator tidak
                     perlu menunggu apa pun lagi saat menutup pop up. */}
-                {activeKey
-                    ? <ItemDetail
-                        // Ganti item = remount, supaya nomor halaman riwayatnya kembali ke 1.
-                        key={activeKey}
-                        itemKey={activeKey}
-                        reloadKey={reloadKey}
-                        onBack={back}
-                    />
-                    : <RecordBrowser
-                        reloadKey={reloadKey}
-                        onSelect={selectItem}
-                        onMeta={onMeta}
-                    />}
+                {activeKey && (
+                    <ItemDetail key={activeKey} itemKey={activeKey} reloadKey={reloadKey} onBack={back} />
+                )}
+                {(!activeKey || listScroll !== null) && (
+                    <div hidden={!!activeKey}>
+                        <RecordBrowser reloadKey={reloadKey} onSelect={selectItem} onMeta={onMeta} />
+                    </div>
+                )}
             </div>
 
             {/* Kerangka pop up — hanya terlihat untuk tautan dari sel Dokumentasi, yang

@@ -28,6 +28,8 @@ interface ItemDetailProps {
  * upload foto — persis saat operator sedang mengunggah. Satu halaman ±14 KB.
  */
 const PAGE_SIZE = 50;
+const TABS = ['Riwayat', 'Spesifikasi', 'Galeri Foto'] as const;
+const maintenanceDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' });
 
 /**
  * Halaman detail satu item (layout 2-kolom): kolom utama = SATU tabel riwayat gabungan
@@ -39,8 +41,8 @@ const PAGE_SIZE = 50;
  */
 export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailProps) {
     const fetchPage = useCallback((query: RecordQuery) => fetchItemDetail(itemKey, query), [itemKey]);
-    const { data, loading, error, params, setPage, filterProps } = useSheetRecords(fetchPage, PAGE_SIZE, reloadKey);
-    const filtered = params.kind !== 'all' || !!params.q;
+    const { data, loading, error, params, setPage, filterProps, filtered, startRef } = useSheetRecords(fetchPage, PAGE_SIZE, reloadKey);
+    const [tab, setTab] = useState<typeof TABS[number]>('Riwayat');
     const [photos, setPhotos] = useState<SheetPhoto[]>([]);
     /** Kunci baris yang modalnya terbuka: `kind:rowIndex`, atau uid bila datang dari deep-link. */
     const [openUid, setOpenUid] = useState<string | null>(null);
@@ -139,7 +141,7 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
         <div className="space-y-4">
             <button
                 onClick={onBack}
-                className="flex items-center gap-1 text-xs font-bold text-neutral-500 hover:text-neutral-700 cursor-pointer transition-colors"
+                className="flex items-center gap-1 min-h-10 lg:min-h-0 text-sm lg:text-xs font-bold text-neutral-600 hover:text-neutral-700 cursor-pointer transition-colors"
             >
                 <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_back</span>
                 Kembali
@@ -160,20 +162,44 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                         </div>
                         {/* Varian menempel di nama, sama seperti kolom item di daftar awal. */}
                         <h2 className="text-xl font-bold text-neutral-900 leading-tight mt-0.5">{itemLabel(data.itemName, data.variant)}</h2>
+                        <div className="flex items-center flex-wrap gap-x-4 gap-y-1 mt-2 text-sm text-neutral-600">
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-neutral-500" aria-hidden="true" style={{ fontSize: 17 }}>pending_actions</span>
+                                <strong className="text-neutral-800">{data.pendingCount}</strong> belum selesai
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-neutral-500" aria-hidden="true" style={{ fontSize: 17 }}>event</span>
+                                Maintenance terakhir
+                                <strong className="text-neutral-800">{data.lastMaintenanceDate
+                                    ? maintenanceDate.format(new Date(data.lastMaintenanceDate)) : '—'}</strong>
+                            </span>
+                        </div>
                     </div>
+
+                    <nav aria-label="Bagian detail item" className="grid grid-cols-3 border-b border-neutral-200 lg:hidden">
+                        {TABS.map(name => (
+                            <button
+                                type="button" key={name} aria-pressed={tab === name} onClick={() => setTab(name)}
+                                className={`min-h-12 text-sm font-bold border-b-2 cursor-pointer ${tab === name
+                                    ? 'border-blue-600 text-blue-700' : 'border-transparent text-neutral-600 hover:bg-neutral-100'}`}
+                            >
+                                {name}
+                            </button>
+                        ))}
+                    </nav>
 
                     <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 items-start">
                         {/* Kolom utama: riwayat gabungan critical + maintenance */}
-                        <div className="flex-1 min-w-0 w-full space-y-3">
+                        <div ref={startRef} className={`flex-1 min-w-0 w-full space-y-3 ${tab !== 'Riwayat' ? 'hidden lg:block' : ''}`}>
                             <div className="flex items-center gap-3 flex-wrap px-0.5" aria-live="polite" aria-busy={loading}>
                                 <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-500">
                                     Riwayat ({data.total})
                                 </h3>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600">
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600">
                                     <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
                                     {data.totalCritical} critical
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                     {data.totalMaintenance} maintenance
                                 </span>
@@ -208,9 +234,11 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
 
                         {/* Sidebar kanan: spesifikasi + foto. Sengaja lebih ramping dari
                             sebelumnya — tabel riwayat di kirinya butuh ruang 7 kolom. */}
-                        <div className="w-full lg:w-72 xl:w-80 shrink-0 space-y-4">
-                            <ItemSpecSection itemKey={data.key} itemName={data.itemName} variant={data.variant} code={data.code} />
-                            <div className="rounded-2xl border border-neutral-200 bg-white p-4">
+                        <div className={`w-full lg:w-72 xl:w-80 shrink-0 lg:space-y-4 ${tab === 'Riwayat' ? 'hidden lg:block' : ''}`}>
+                            <div className={tab !== 'Spesifikasi' ? 'hidden lg:block' : ''}>
+                                <ItemSpecSection itemKey={data.key} itemName={data.itemName} variant={data.variant} code={data.code} />
+                            </div>
+                            <div className={`rounded-2xl border border-neutral-200 bg-white p-4 ${tab !== 'Galeri Foto' ? 'hidden lg:block' : ''}`}>
                                 {/* Cakupannya disebut terang-terangan: isinya foto record di
                                     halaman ini saja, bukan seluruh item. Tanpa keterangan itu
                                     galeri yang "menyusut" saat berpindah halaman terbaca
@@ -225,6 +253,13 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                     )}
                                 </h3>
                                 <ItemPhotoGallery photos={photos} records={records} />
+                                {data.total > PAGE_SIZE && (
+                                    <div className="lg:hidden mt-4 pt-3 border-t border-neutral-100">
+                                        <p className="text-xs text-neutral-500">Foto mengikuti halaman dan filter riwayat.</p>
+                                        <SheetPagination page={params.page} total={data.total} pageSize={PAGE_SIZE}
+                                            onPage={page => { setPage(page); window.scrollTo({ top: 0 }); }} disabled={loading} />
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>

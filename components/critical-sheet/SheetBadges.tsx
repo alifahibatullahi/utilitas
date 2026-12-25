@@ -35,7 +35,7 @@ const KIND_STYLE: Record<SheetKind, { label: string; icon: string; chip: string;
 export function SheetKindBadge({ kind, className = '' }: { kind: SheetKind; className?: string }) {
     const cfg = KIND_STYLE[kind];
     return (
-        <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${cfg.chip} ${className}`}>
+        <span className={`inline-flex items-center gap-1 text-[11px] md:text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${cfg.chip} ${className}`}>
             <span className="material-symbols-outlined" style={{ fontSize: 12 }}>{cfg.icon}</span>
             {cfg.label}
         </span>
@@ -56,7 +56,7 @@ export function kindActiveClass(kind: SheetKind): string {
 // dan versi pucat sebelumnya kalah menonjol dari badge lain di baris yang sama.
 const STATUS_STYLE: Record<string, { label: string; cls: string; icon: string }> = {
     ok: { label: 'SELESAI', cls: 'bg-neutral-500 text-white', icon: 'check_circle' },
-    ip: { label: 'IN PROGRESS', cls: 'bg-amber-500 text-white', icon: 'pending' },
+    ip: { label: 'IN PROGRESS', cls: 'bg-orange-400 text-orange-950', icon: 'pending' },
     open: { label: 'OPEN', cls: 'bg-red-600 text-white', icon: 'error' },
 };
 
@@ -79,7 +79,7 @@ export function statusLabel(status: string): string {
 export function SheetStatusBadge({ status, className = '' }: { status: string; className?: string }) {
     const cfg = statusStyle(status);
     return (
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${cfg.cls} ${className}`}>
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] md:text-[10px] font-semibold whitespace-nowrap ${cfg.cls} ${className}`}>
             <span className="material-symbols-outlined" style={{ fontSize: 12 }}>{cfg.icon}</span>
             {cfg.label}
         </span>
@@ -116,7 +116,7 @@ export function SheetScopeBadge({ scope, className = '' }: { scope: string; clas
     return (
         // Tanpa whitespace-nowrap: scope gabungan ("Mekanik, Las") boleh turun baris
         // supaya kolomnya tidak memaksa tabel melebar.
-        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls} ${className}`}>
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] md:text-[10px] font-semibold ${cls} ${className}`}>
             {s}
         </span>
     );

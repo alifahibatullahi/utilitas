@@ -22,8 +22,8 @@ interface RecordBrowserProps {
  * Detail (buka halaman item). Filter jenis + pencarian bebas di atas daftar.
  */
 export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBrowserProps) {
-    const { data, loading, error, params, setPage, filterProps } = useSheetRecords(fetchRecent, PAGE_SIZE, reloadKey);
-    const { kind, q, page } = params;
+    const { data, loading, error, params, setPage, filterProps, filtered, startRef } = useSheetRecords(fetchRecent, PAGE_SIZE, reloadKey);
+    const { kind, page } = params;
     const recent = data?.items ?? [];
     const total = data?.total ?? 0;
     const [photoCounts, setPhotoCounts] = useState<Record<string, number>>({});
@@ -65,7 +65,7 @@ export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBro
     const cols = columnsFor(kind);
 
     return (
-        <div className="space-y-3">
+        <div ref={startRef} className="space-y-3">
             <SheetFilterBar {...filterProps} />
 
             {error && (
@@ -76,7 +76,7 @@ export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBro
                 <div className="py-12 text-center text-sm text-neutral-400 font-medium">Memuat…</div>
             ) : recent.length === 0 ? (
                 <div className="py-12 text-center text-sm text-neutral-400 font-medium">
-                    {q ? 'Tidak ada record yang cocok dengan pencarian.' : 'Belum ada aktivitas.'}
+                    {filtered ? 'Tidak ada data yang sesuai dengan filter atau pencarian.' : 'Belum ada aktivitas.'}
                 </div>
             ) : (
                 <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`}>

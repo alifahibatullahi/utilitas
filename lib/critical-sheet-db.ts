@@ -11,6 +11,7 @@
  * cermin ini diisi oleh lib/critical-sheet-sync.ts dan boleh dibangun ulang kapan saja.
  */
 
+import type { RecordFilters } from './critical-sheet-filters';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
     colLetter,
@@ -157,19 +158,24 @@ export interface FeedPage {
     fetchedAt: string | null;
 }
 
-interface RecordFilters {
-    kind?: 'all' | 'critical' | 'maintenance';
-    q?: string;
-}
-
 /** Daftar utama dan riwayat item memakai pencarian yang sama, sebelum paginasi. */
 function filteredRows(
     supabase: SupabaseClient,
     columns: string,
-    { kind = 'all', q = '' }: RecordFilters,
+    filters: RecordFilters,
     options: { count?: 'exact'; head?: boolean } = {},
 ) {
+    const { kind = 'all', q = '', status, scope, documentation, from, to } = filters;
     let query = supabase.from('critical_sheet_rows').select(columns, options);
+    // Status kosong = OPEN. UID diterbitkan saat unggah pertama dan dikosongkan
+    // kembali saat dokumentasi terakhir dihapus (writePhotoCell).
+    if (status === 'open') query = query.or('status.eq.,status.ilike.open');
+    else if (status) query = query.ilike('status', status);
+    if (scope) query = query.ilike('scope', `%${escapeLike(scope)}%`);
+    if (documentation === 'with') query = query.neq('uid', '');
+    if (documentation === 'without') query = query.eq('uid', '');
+    if (from) query = query.gte('tanggal', from);
+    if (to) query = query.lte('tanggal', to);
     if (kind !== 'all') query = query.eq('kind', kind);
     for (const token of normSearch(q).split(' ').filter(Boolean)) {
         query = query.ilike('search', `%${escapeLike(token)}%`);
@@ -185,9 +191,7 @@ function filteredRows(
  * Pencarian: SEMUA kata kunci harus muncul di kolom `search` (nama item + kode + uraian +
  * notifikasi), sama seperti filterRecentFeed dulu.
  */
-export async function queryRecentFeed(opts: {
-    kind: 'all' | 'critical' | 'maintenance';
-    q: string;
+export async function queryRecentFeed(opts: RecordFilters & {
     page: number;
     pageSize: number;
 }): Promise<FeedPage> {
@@ -245,13 +249,28 @@ export async function queryItemDetail(
 
     const hitung = async (kind: DbRow['kind']) => {
         if (opts.kind && opts.kind !== 'all' && opts.kind !== kind) return 0;
-        const { count, error } = await filteredRows(supabase, 'kind', { kind, q: opts.q }, { count: 'exact', head: true })
+        const { count, error } = await filteredRows(supabase, 'kind', { ...opts, kind }, { count: 'exact', head: true })
             .contains('item_keys', [key]);
         if (error) throw error;
         return count ?? 0;
     };
 
-    const [hal, totalCritical, totalMaintenance] = await Promise.all([halaman, hitung('critical'), hitung('maintenance')]);
+    // Ringkasan item tetap mencakup semua halaman dan tidak berubah saat riwayat disaring.
+    const pending = supabase.from('critical_sheet_rows')
+        .select('kind', { count: 'exact', head: true })
+        .contains('item_keys', [key])
+        .not('status', 'ilike', 'ok');
+    const lastMaintenance = supabase.from('critical_sheet_rows')
+        .select('tanggal')
+        .contains('item_keys', [key])
+        .eq('kind', 'maintenance')
+        .order('tanggal', { ascending: false, nullsFirst: false })
+        .limit(1);
+    const [hal, totalCritical, totalMaintenance, pendingResult, lastResult] = await Promise.all([
+        halaman, hitung('critical'), hitung('maintenance'), pending, lastMaintenance,
+    ]);
+    if (pendingResult.error) throw pendingResult.error;
+    if (lastResult.error) throw lastResult.error;
 
     // PostgREST membalas 416 (PGRST103) begitu AWAL rentangnya melewati jumlah baris —
     // bukan halaman kosong, tapi error. Nomor halaman di luar jangkauan bisa datang dari
@@ -288,6 +307,8 @@ export async function queryItemDetail(
         total,
         totalCritical,
         totalMaintenance,
+        pendingCount: pendingResult.count ?? 0,
+        lastMaintenanceDate: lastResult.data?.[0]?.tanggal ?? null,
         page,
         pageSize,
     };

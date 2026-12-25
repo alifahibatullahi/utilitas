@@ -5,9 +5,8 @@
  * Dipakai di daftar record (tabel + kartu) dan di riwayat halaman item.
  *
  * Dua keadaannya sengaja dibedakan WARNA, bukan cuma angka: operator memindai kolomnya
- * sekilas untuk tahu baris mana yang sudah ada fotonya. Biru solid = ada foto, kotak
- * garis putus-putus = masih kosong.
- *  - `compact`  : padding lebih rapat untuk sel tabel; labelnya tetap "Foto".
+ * sekilas untuk tahu baris mana yang sudah ada fotonya. Biru solid = ada foto, biru muda = tambah foto.
+ *  - `compact`  : padding lebih rapat untuk sel tabel.
  *  - `disabled` : barisnya tidak bisa dikenali sama sekali (jarang — biasanya cermin
  *                 sheet belum tersinkron). "Belum ada foto" BUKAN alasan menonaktifkan:
  *                 justru baris itulah yang paling sering perlu ditambahi foto.
@@ -23,21 +22,19 @@ export default function PhotoButton({ count, onClick, disabled = false, compact 
         <button
             onClick={onClick}
             disabled={disabled}
-            className={`inline-flex items-center gap-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                compact ? 'px-2 py-1' : 'px-2.5 py-1.5'
+            className={`inline-flex items-center gap-1 font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                compact ? 'rounded-lg px-2.5 min-h-8 text-xs' : 'rounded-xl px-4 min-h-12 text-sm'
             } ${
                 has
                     ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
-                    : 'border border-dashed border-neutral-300 text-neutral-400 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50'
+                    : 'border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
             }`}
             title={disabled
                 ? 'Baris ini belum dikenali — tekan "Perbarui data" dulu'
                 : has ? `Lihat ${count} foto record ini` : 'Tambahkan foto untuk record ini'}
         >
-            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>
-                {has ? 'photo_camera' : 'add_a_photo'}
-            </span>
-            Foto
+            {has && <span aria-hidden="true" className="material-symbols-outlined" style={{ fontSize: compact ? 15 : 18 }}>photo_camera</span>}
+            {has ? 'Foto' : '+ Foto'}
             {has && (
                 <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-white/25 text-[10px] leading-none">
                     {count}

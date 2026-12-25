@@ -1,4 +1,6 @@
 /**
+ * Filter tambahan: status=open|ip|ok, scope, documentation=with|without,
+ * period=today|7|30|custom (from dan to dalam format YYYY-MM-DD).
  * GET /api/critical-maintenance/recent — daftar record critical + maintenance (gabung,
  * terurut tanggal terbaru dulu). Satu-satunya daftar di viewer.
  *   ?kind=all|critical|maintenance
@@ -11,6 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { readRecordFilters } from '@/lib/critical-sheet-filters';
 import { queryRecentFeed } from '@/lib/critical-sheet-db';
 
 const MAX_PAGE_SIZE = 50;
@@ -18,13 +21,12 @@ const MAX_PAGE_SIZE = 50;
 export async function GET(req: NextRequest) {
     try {
         const params = req.nextUrl.searchParams;
-        const kindParam = params.get('kind');
-        const kind = kindParam === 'critical' || kindParam === 'maintenance' ? kindParam : 'all';
-        const q = (params.get('q') ?? '').trim();
+        const filters = readRecordFilters(params);
+        if (!filters) return NextResponse.json({ error: 'Rentang tanggal tidak valid' }, { status: 400 });
         const page = Math.max(1, parseInt(params.get('page') ?? '1', 10) || 1);
         const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(params.get('pageSize') ?? '20', 10) || 20));
 
-        const hasil = await queryRecentFeed({ kind, q, page, pageSize });
+        const hasil = await queryRecentFeed({ ...filters, page, pageSize });
 
         return NextResponse.json(hasil, {
             // `t` (cache-buster) hanya dikirim setelah "Perbarui data": saat itu jawaban

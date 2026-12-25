@@ -1,4 +1,6 @@
 /**
+ * Filter tambahan: status=open|ip|ok, scope, documentation=with|without,
+ * period=today|7|30|custom (from dan to dalam format YYYY-MM-DD).
  * GET /api/critical-maintenance/item?key=<itemKey>&kind=all|critical|maintenance&q=&page=&pageSize=
  * Satu halaman riwayat item dan hitungan per jenis sesuai filter.
  *
@@ -7,6 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
+import { readRecordFilters } from '@/lib/critical-sheet-filters';
 import { queryItemDetail } from '@/lib/critical-sheet-db';
 
 export async function GET(req: NextRequest) {
@@ -17,12 +20,12 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: 'Parameter key wajib' }, { status: 400 });
         }
 
-        const kind = sp.get('kind');
+        const filters = readRecordFilters(sp);
+        if (!filters) return NextResponse.json({ error: 'Rentang tanggal tidak valid' }, { status: 400 });
         const page = Number(sp.get('page') ?? 1);
         const pageSize = Number(sp.get('pageSize') ?? 50);
         const detail = await queryItemDetail(key, {
-            kind: kind === 'critical' || kind === 'maintenance' ? kind : 'all',
-            q: (sp.get('q') ?? '').trim(),
+            ...filters,
             page: Number.isFinite(page) ? page : undefined,
             pageSize: Number.isFinite(pageSize) ? pageSize : undefined,
         });

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RecentEntry } from './types';
 import { itemLabel } from './types';
 import { SheetStatusBadge, SheetScopeBadge, SheetKindBadge, kindRailClass } from './SheetBadges';
@@ -62,6 +62,37 @@ function metaOf(e: RecentEntry): string {
     ].filter(Boolean).join(' · ');
 }
 
+// Lebar kolom berubah sesuai filter dan ukuran layar. Tampilkan tombol hanya
+// jika teks benar-benar terpotong, termasuk setelah beralih dari kartu ke tabel.
+function Uraian({ text }: { text: string }) {
+    const paragraph = useRef<HTMLParagraphElement>(null);
+    const [expanded, setExpanded] = useState(false);
+    const [clipped, setClipped] = useState(false);
+    useEffect(() => {
+        const el = paragraph.current;
+        if (!el || expanded) return;
+        const observer = new ResizeObserver(() => {
+            if (el.clientHeight > 0) setClipped(el.scrollHeight > el.clientHeight + 1);
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [text, expanded]);
+
+    return (
+        <>
+            <p ref={paragraph} className={`text-[15px] md:text-sm text-neutral-700 whitespace-pre-line [overflow-wrap:anywhere] ${expanded ? '' : 'line-clamp-3'}`}>
+                {text || dash}
+            </p>
+            {(clipped || expanded) && (
+                <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+                    className="relative py-1.5 md:py-1 text-sm md:text-xs font-semibold text-blue-700 hover:underline cursor-pointer">
+                    {expanded ? 'Ringkas' : 'Selengkapnya'}
+                </button>
+            )}
+        </>
+    );
+}
+
 export const C: Record<string, RecordColumn> = {
     jenis: {
         // Tanpa rail: badge-nya sudah berwarna sendiri, dan 20px yang dihemat di sini
@@ -94,7 +125,7 @@ export const C: Record<string, RecordColumn> = {
     },
     uraian: {
         key: 'uraian', label: 'Uraian', cellClass: 'min-w-[180px]',
-        render: e => <p className="text-sm text-neutral-700 line-clamp-3" title={e.uraian}>{e.uraian || dash}</p>,
+        render: e => <Uraian key={e.sig} text={e.uraian} />,
     },
     uraianPlusMeta: {
         key: 'uraian', label: 'Uraian', cellClass: 'min-w-[180px]',
@@ -102,7 +133,7 @@ export const C: Record<string, RecordColumn> = {
             const meta = metaOf(e);
             return (
                 <>
-                    <p className="text-sm text-neutral-700 line-clamp-3" title={e.uraian}>{e.uraian || dash}</p>
+                    <Uraian key={e.sig} text={e.uraian} />
                     {meta && <p className="text-[10px] text-neutral-400 font-semibold mt-0.5">{meta}</p>}
                 </>
             );
@@ -125,7 +156,7 @@ export const C: Record<string, RecordColumn> = {
         render: e => (
             <>
                 <SheetStatusBadge status={e.status} />
-                {e.tanggalOkRaw && <div className="text-[10px] font-semibold text-neutral-400 mt-0.5">OK {e.tanggalOkRaw}</div>}
+                {e.tanggalOkRaw && <div className="text-xs font-semibold text-neutral-500 mt-1">OK {e.tanggalOkRaw}</div>}
             </>
         ),
     },
@@ -150,7 +181,7 @@ export const C: Record<string, RecordColumn> = {
                 {a.onSelect && (
                     <button
                         onClick={a.onSelect}
-                        className="px-2.5 py-1 rounded-lg bg-neutral-800 text-white text-[11px] font-bold hover:bg-neutral-900 active:scale-95 transition-all cursor-pointer"
+                        className="px-3 py-2 rounded-lg bg-neutral-800 text-white text-xs font-bold hover:bg-neutral-900 active:scale-95 transition-all cursor-pointer"
                         title="Buka halaman item (riwayat, spesifikasi, semua foto)"
                     >
                         Detail
@@ -221,15 +252,15 @@ export function RecordCards({ entries, rowActionsFor, showItem = true }: {
                     <>
                         <div className="flex items-center gap-2 flex-wrap">
                             <SheetKindBadge kind={e.kind} />
-                            <span className="text-[11px] font-semibold text-neutral-500">{e.tanggalRaw || '—'}</span>
+                            <span className="text-xs font-semibold text-neutral-600">{e.tanggalRaw || '—'}</span>
                             <SheetStatusBadge status={e.status} />
                             <SheetScopeBadge scope={e.scope} />
                         </div>
                         {showItem && (
-                            <p className="text-sm font-bold text-neutral-800 mt-1">{itemLabel(e.itemName, e.variant)}</p>
+                            <p className="text-base font-bold text-neutral-800 mt-1">{itemLabel(e.itemName, e.variant)}</p>
                         )}
-                        <p className="text-sm text-neutral-600">{e.uraian}</p>
-                        {meta && <p className="text-[10px] font-semibold text-neutral-400 mt-0.5">{meta}</p>}
+                        <Uraian key={e.sig} text={e.uraian} />
+                        {meta && <p className="text-xs font-semibold text-neutral-500 mt-1">{meta}</p>}
                     </>
                 );
                 return (
@@ -239,16 +270,21 @@ export function RecordCards({ entries, rowActionsFor, showItem = true }: {
                     >
                         <div className={`w-1.5 rounded-full shrink-0 ${kindRailClass(e.kind)}`} />
                         <div className="min-w-0 flex-1">
-                            {actions.onSelect
-                                ? <button onClick={actions.onSelect} className="w-full text-left cursor-pointer">{body}</button>
-                                : body}
+                            <div className="relative">
+                                {actions.onSelect && (
+                                    <button type="button" onClick={actions.onSelect}
+                                        aria-label={`Buka detail ${itemLabel(e.itemName, e.variant)}`}
+                                        className="absolute inset-0 w-full cursor-pointer rounded-lg" />
+                                )}
+                                {body}
+                            </div>
 
                             <div className="flex items-center gap-2 mt-2 pt-2 border-t border-neutral-100">
                                 <PhotoButton count={actions.photoCount} onClick={actions.onOpenPhoto} disabled={!canPhoto(e)} />
                                 {actions.onSelect && (
                                     <button
                                         onClick={actions.onSelect}
-                                        className="ml-auto px-2.5 py-1 rounded-lg bg-neutral-800 text-white text-[11px] font-bold hover:bg-neutral-900 active:scale-95 transition-all cursor-pointer"
+                                        className="ml-auto min-h-12 px-5 rounded-xl bg-neutral-800 text-white text-sm font-bold hover:bg-neutral-900 active:scale-95 transition-all cursor-pointer"
                                     >
                                         Detail
                                     </button>

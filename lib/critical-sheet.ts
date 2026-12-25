@@ -726,6 +726,8 @@ export interface ItemDetail {
     total: number;
     totalCritical: number;
     totalMaintenance: number;
+    pendingCount: number;
+    lastMaintenanceDate: string | null;
     page: number;
     pageSize: number;
 }

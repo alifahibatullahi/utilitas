@@ -1,12 +1,19 @@
 import { todayWIB } from './utils';
 
 export interface SheetFilters {
+    equipment?: string;
+    variant?: string;
     status?: 'open' | 'ip' | 'ok';
     scope?: string;
     documentation?: 'with' | 'without';
     period?: 'today' | '7' | '30' | 'custom';
     from?: string;
     to?: string;
+}
+
+export interface EquipmentOption {
+    name: string;
+    variants: string[];
 }
 
 export interface RecordFilters extends SheetFilters {
@@ -34,6 +41,12 @@ export function readRecordFilters(params: URLSearchParams, today = todayWIB()): 
     if (documentation === 'with' || documentation === 'without') filters.documentation = documentation;
     const scope = params.get('scope')?.trim();
     if (scope) filters.scope = scope;
+    const equipment = params.get('equipment')?.trim().replace(/\s+/g, ' ');
+    if (equipment) {
+        filters.equipment = equipment;
+        const variant = params.get('variant')?.trim();
+        if (variant) filters.variant = variant.toUpperCase();
+    }
 
     if (period === 'today' || period === '7' || period === '30') {
         // Hari ini ikut dihitung, jadi awal rentang 7 hari adalah hari ini dikurangi 6.

@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import EquipmentFilter, { type EquipmentCatalog } from './EquipmentFilter';
 import type { SheetFilters } from '@/lib/critical-sheet-filters';
 
 const STATUS = { open: 'Open', ip: 'In Progress', ok: 'Selesai' };
 const PERIOD = { today: 'Hari ini', '7': '7 hari terakhir', '30': '30 hari terakhir', custom: 'Rentang tanggal' };
-const DOCUMENTATION = { with: 'Ada foto atau video', without: 'Belum ada foto atau video' };
 const SCOPES = ['Mekanik', 'Listrik', 'Instrumen', 'Sipil', 'Las', 'Inspeksi', 'HJP', 'SJP', 'Safety', 'Alber', 'Itsus', 'Non Logam', 'SCADA', 'PMK'];
 const FIELD = 'block mt-1.5 w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-base sm:text-sm font-medium text-neutral-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
@@ -14,19 +14,20 @@ function shortDate(iso: string) {
 }
 
 export function filterLabels(filters: SheetFilters) {
-    const { status, scope, period, from, to, documentation } = filters;
+    const { status, scope, period, from, to } = filters;
     const labels: [keyof SheetFilters, string][] = [];
+    if (filters.equipment) labels.push(['equipment', filters.equipment + (filters.variant ? ' · ' + filters.variant : '')]);
     if (status) labels.push(['status', STATUS[status]]);
     if (scope) labels.push(['scope', scope]);
     if (period) labels.push(['period', period === 'custom' && from && to
         ? `${shortDate(from)} – ${shortDate(to)}` : PERIOD[period]]);
-    if (documentation) labels.push(['documentation', documentation === 'with' ? 'Ada foto/video' : 'Tanpa foto/video']);
     return labels;
 }
 
 export function withoutFilter(filters: SheetFilters, key: keyof SheetFilters) {
     const next = { ...filters };
     delete next[key];
+    if (key === 'equipment') delete next.variant;
     if (key === 'period') {
         delete next.from;
         delete next.to;
@@ -38,9 +39,10 @@ interface FilterDialogProps {
     filters: SheetFilters;
     onApply: (filters: SheetFilters) => void;
     onClose: () => void;
+    catalog?: EquipmentCatalog;
 }
 
-export default function RecordFilterDialog({ filters, onApply, onClose }: FilterDialogProps) {
+export default function RecordFilterDialog({ filters, onApply, onClose, catalog }: FilterDialogProps) {
     const dialog = useRef<HTMLDialogElement>(null);
     const scopeList = useId();
     const [draft, setDraft] = useState(filters);
@@ -76,6 +78,10 @@ export default function RecordFilterDialog({ filters, onApply, onClose }: Filter
                     </button>
                 </div>
                 <div className="space-y-3 sm:space-y-4 px-5 py-3 sm:py-4 text-sm font-bold">
+                    {catalog && (
+                        <EquipmentFilter catalog={catalog} equipment={draft.equipment} variant={draft.variant}
+                            onChange={(equipment, variant) => setDraft({ ...draft, equipment, variant })} />
+                    )}
                     <label className="block">Status
                         <select className={FIELD} value={draft.status ?? ''} onChange={e => setDraft({ ...draft, status: (e.target.value || undefined) as SheetFilters['status'] })}>
                             <option value="">Semua status</option>
@@ -106,14 +112,6 @@ export default function RecordFilterDialog({ filters, onApply, onClose }: Filter
                             {invalidRange && <p role="alert" className="col-span-full text-red-600 text-xs">Tanggal akhir harus sama atau setelah tanggal awal.</p>}
                         </div>
                     )}
-                    <label className="block">Dokumentasi
-                        <select className={FIELD} value={draft.documentation ?? ''} onChange={e => setDraft({
-                            ...draft, documentation: (e.target.value || undefined) as SheetFilters['documentation'],
-                        })}>
-                            <option value="">Semua dokumentasi</option>
-                            {Object.entries(DOCUMENTATION).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                    </label>
                 </div>
                 <div className="sticky bottom-0 flex gap-3 bg-white border-t border-neutral-200 px-5 py-3 sm:py-4 text-sm font-bold">
                     <button type="button" onClick={() => onApply({})} className="rounded-xl px-4 py-3 border border-neutral-300 hover:bg-neutral-50 cursor-pointer">Atur ulang</button>

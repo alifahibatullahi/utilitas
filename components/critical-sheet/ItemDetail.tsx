@@ -5,7 +5,8 @@ import type { RecentEntry, RecordQuery, SheetPhoto } from './types';
 import { fetchItemDetail, fetchSheetPhotos, itemLabel } from './types';
 import ItemSpecSection from './ItemSpecSection';
 import ItemPhotoGallery from './ItemPhotoGallery';
-import SheetFilterBar, { SheetPagination, useSheetRecords } from './SheetFilterBar';
+import SheetPagination from './SheetPagination';
+import SheetFilterBar, { useSheetRecords } from './SheetFilterBar';
 import RecordPhotoModal, { photoTargetOf, type PhotoRecordTarget } from './RecordPhotoModal';
 import { C, RecordCards, RecordTable, rowKey, type RowActions } from './RecordColumns';
 
@@ -42,6 +43,7 @@ const maintenanceDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', 
 export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailProps) {
     const fetchPage = useCallback((query: RecordQuery) => fetchItemDetail(itemKey, query), [itemKey]);
     const { data, loading, error, params, setPage, filterProps, filtered, startRef } = useSheetRecords(fetchPage, PAGE_SIZE, reloadKey);
+    const pagination = { data, onPage: setPage, loadingPage: loading ? params.page : undefined };
     const [tab, setTab] = useState<typeof TABS[number]>('Riwayat');
     const [photos, setPhotos] = useState<SheetPhoto[]>([]);
     /** Kunci baris yang modalnya terbuka: `kind:rowIndex`, atau uid bila datang dari deep-link. */
@@ -229,7 +231,7 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                 </div>
                             )}
 
-                            {!error && <SheetPagination page={params.page} total={data.total} pageSize={PAGE_SIZE} onPage={setPage} disabled={loading} />}
+                            {!error && <SheetPagination {...pagination} />}
                         </div>
 
                         {/* Sidebar kanan: spesifikasi + foto. Sengaja lebih ramping dari
@@ -254,10 +256,10 @@ export default function ItemDetail({ itemKey, reloadKey, onBack }: ItemDetailPro
                                 </h3>
                                 <ItemPhotoGallery photos={photos} records={records} />
                                 {data.total > PAGE_SIZE && (
-                                    <div className="lg:hidden mt-4 pt-3 border-t border-neutral-100">
+                                    <div className="lg:hidden mt-4 pt-3 space-y-2 border-t border-neutral-100">
                                         <p className="text-xs text-neutral-500">Foto mengikuti halaman dan filter riwayat.</p>
-                                        <SheetPagination page={params.page} total={data.total} pageSize={PAGE_SIZE}
-                                            onPage={page => { setPage(page); window.scrollTo({ top: 0 }); }} disabled={loading} />
+                                        <SheetPagination {...pagination} label="Navigasi halaman galeri"
+                                            onPage={page => { setPage(page); window.scrollTo({ top: 0 }); }} />
                                     </div>
                                 )}
                             </div>

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RecentEntry, RecordKind } from './types';
 import { fetchRecent, fetchSheetPhotos } from './types';
-import SheetFilterBar, { SheetPagination, useSheetRecords } from './SheetFilterBar';
+import SheetPagination from './SheetPagination';
+import { useEquipmentCatalog } from './EquipmentFilter';
+import SheetFilterBar, { useSheetRecords } from './SheetFilterBar';
 import { C, RecordCards, RecordTable, type RecordColumn, type RowActions } from './RecordColumns';
 import RecordPhotoModal, { photoTargetOf, type PhotoRecordTarget } from './RecordPhotoModal';
 
@@ -23,9 +25,10 @@ interface RecordBrowserProps {
  */
 export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBrowserProps) {
     const { data, loading, error, params, setPage, filterProps, filtered, startRef } = useSheetRecords(fetchRecent, PAGE_SIZE, reloadKey);
-    const { kind, page } = params;
+    const catalog = useEquipmentCatalog();
+    const { kind } = params;
     const recent = data?.items ?? [];
-    const total = data?.total ?? 0;
+    const pagination = { data, onPage: setPage, loadingPage: loading ? params.page : undefined };
     const [photoCounts, setPhotoCounts] = useState<Record<string, number>>({});
     const [openRecord, setOpenRecord] = useState<PhotoRecordTarget | null>(null);
 
@@ -66,7 +69,7 @@ export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBro
 
     return (
         <div ref={startRef} className="space-y-3">
-            <SheetFilterBar {...filterProps} />
+            <SheetFilterBar {...filterProps} catalog={catalog} />
 
             {error && (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 font-medium">{error}</div>
@@ -85,7 +88,7 @@ export default function RecordBrowser({ reloadKey, onSelect, onMeta }: RecordBro
                 </div>
             )}
 
-            <SheetPagination page={page} total={total} pageSize={PAGE_SIZE} onPage={setPage} disabled={loading} />
+            <SheetPagination {...pagination} />
 
             {openRecord && (
                 <RecordPhotoModal

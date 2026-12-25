@@ -279,7 +279,7 @@ export interface RecordQuery extends RecordFilters {
 
 function recordParams(params: RecordQuery, defaultSize: number) {
     const qs = new URLSearchParams();
-    for (const key of ['kind', 'q', 'status', 'scope', 'period', 'from', 'to', 'documentation'] as const) {
+    for (const key of ['kind', 'q', 'equipment', 'variant', 'status', 'scope', 'period', 'from', 'to'] as const) {
         const value = params[key];
         if (value) qs.set(key, value);
     }

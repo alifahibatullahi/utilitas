@@ -11,11 +11,13 @@
  * cermin ini diisi oleh lib/critical-sheet-sync.ts dan boleh dibangun ulang kapan saja.
  */
 
-import type { RecordFilters } from './critical-sheet-filters';
+import type { EquipmentOption, RecordFilters } from './critical-sheet-filters';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
     colLetter,
     extractCode,
+    itemKeyOf,
+    variantTokens,
     photoCellFormula,
     readPhotoColIndex,
     totalMedia,
@@ -116,7 +118,7 @@ function toMaintenanceRow(r: DbRow): MaintenanceRow {
     };
 }
 
-function toRecentEntry(r: DbRow): RecentEntry {
+function toRecentEntry(r: DbRow, selectedKey?: string): RecentEntry {
     const critical = r.kind === 'critical';
     return {
         uid: r.uid,
@@ -139,7 +141,7 @@ function toRecentEntry(r: DbRow): RecentEntry {
         pelapor: critical ? r.pelapor : '',
         foreman: critical ? '' : r.foreman,
         tanggalOkRaw: critical ? r.tanggal_ok_raw : '',
-        itemKey: recordItemKeys(r.item, r.varian)[0],
+        itemKey: selectedKey ?? recordItemKeys(r.item, r.varian)[0],
     };
 }
 
@@ -156,6 +158,41 @@ export interface FeedPage {
     page: number;
     pageSize: number;
     fetchedAt: string | null;
+}
+
+/** Katalog diambil dari kedua jenis laporan, termasuk equipment tanpa kode.
+ * Hanya dua kolom yang dibaca saat mengisi cache, per 1.000 baris sesuai batas PostgREST. */
+export async function querySheetEquipment(): Promise<EquipmentOption[]> {
+    const db = createAdmin();
+    const size = 1000;
+    const catalog = new Map<string, { name: string; variants: Set<string>; count: number }>();
+    async function collect(offset: number) {
+        const { data, error, count } = await db.from('critical_sheet_rows')
+            .select('item,varian', offset === 0 ? { count: 'exact' } : {})
+            .order('kind').order('row_index').range(offset, offset + size - 1);
+        if (error) throw error;
+        for (const row of data ?? []) {
+            const name = row.item.replace(/\s+/g, ' ').trim();
+            if (!name) continue;
+            const key = name.toUpperCase();
+            const entry = catalog.get(key) ?? { name, variants: new Set<string>(), count: 0 };
+            entry.count++;
+            for (const token of variantTokens(row.varian)) entry.variants.add(token);
+            catalog.set(key, entry);
+        }
+        return count ?? 0;
+    }
+    const total = await collect(0);
+    // Batasi permintaan paralel ke database ketika cache masih kosong.
+    for (let offset = size; offset < total; offset += size * 4) {
+        const batch = [];
+        for (let i = offset; i < Math.min(total, offset + size * 4); i += size) batch.push(collect(i));
+        await Promise.all(batch);
+    }
+    const collator = new Intl.Collator('id-ID', { numeric: true });
+    return [...catalog.values()]
+        .sort((a, b) => b.count - a.count || collator.compare(a.name, b.name))
+        .map(({ name, variants }) => ({ name, variants: [...variants].sort(collator.compare) }));
 }
 
 /** Daftar utama dan riwayat item memakai pencarian yang sama, sebelum paginasi. */
@@ -198,7 +235,18 @@ export async function queryRecentFeed(opts: RecordFilters & {
     const supabase = createAdmin();
     const start = (opts.page - 1) * opts.pageSize;
 
-    const { data, error, count } = await filteredRows(supabase, KOLOM, opts, { count: 'exact' })
+    let query = filteredRows(supabase, KOLOM, opts, { count: 'exact' });
+    let selectedKey: string | undefined;
+    if (opts.equipment && opts.variant) {
+        // "ABC" juga milik varian B. Detail harus membuka varian yang dipilih.
+        selectedKey = itemKeyOf(opts.equipment, opts.variant);
+        query = query.contains('item_keys', [JSON.stringify(selectedKey)]);
+    } else if (opts.equipment) {
+        // Cocokkan seluruh nama seperti di tabel, termasuk jika sheet memakai spasi ganda.
+        const literal = opts.equipment.split(/\s+/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        query = query.filter('item', 'imatch', '^' + literal.join('\\s+') + '$');
+    }
+    const { data, error, count } = await query
         .order('tanggal', { ascending: false, nullsFirst: false })
         .order('kind', { ascending: true })
         .order('row_index', { ascending: false })
@@ -206,7 +254,7 @@ export async function queryRecentFeed(opts: RecordFilters & {
     if (error) throw error;
 
     return {
-        items: ((data ?? []) as unknown as DbRow[]).map(toRecentEntry),
+        items: ((data ?? []) as unknown as DbRow[]).map(row => toRecentEntry(row, selectedKey)),
         total: count ?? 0,
         page: opts.page,
         pageSize: opts.pageSize,
@@ -473,7 +521,7 @@ export async function queryFocusRow(f: {
 
     const hasil = await resolveRowForUpload(f.kind, f.rowIndex, f.sig);
     if (!hasil) return null;
-    if ('ambigu' in hasil) return { ambigu: hasil.kandidat.map(toRecentEntry) };
+    if ('ambigu' in hasil) return { ambigu: hasil.kandidat.map(row => toRecentEntry(row)) };
     return { record: toRecentEntry(hasil.row) };
 }
 

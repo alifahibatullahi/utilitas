@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { SheetFilters } from '@/lib/critical-sheet-filters';
+import type { EquipmentCatalog } from './EquipmentFilter';
 import RecordFilterDialog, { filterLabels, withoutFilter } from './RecordFilterDialog';
 import { kindActiveClass } from './SheetBadges';
 import type { RecordKind, RecordQuery } from './types';
@@ -14,6 +15,7 @@ interface SheetFilterBarProps {
     filters: SheetFilters;
     onFiltersChange: (next: SheetFilters) => void;
     placeholder?: string;
+    catalog?: EquipmentCatalog;
 }
 
 /** Pencarian dan paginasi daftar utama maupun riwayat. Perubahan filter selalu
@@ -94,7 +96,7 @@ export function useSheetRecords<T>(
 }
 
 export default function SheetFilterBar({
-    q, onQChange, kind, onKindChange, filters, onFiltersChange, placeholder = 'Cari item, kode, uraian, notif…',
+    q, onQChange, kind, onKindChange, filters, onFiltersChange, catalog, placeholder = 'Cari item, kode, uraian, notif…',
 }: SheetFilterBarProps) {
     const [open, setOpen] = useState(false);
     const active = filterLabels(filters);
@@ -157,40 +159,8 @@ export default function SheetFilterBar({
                     )}
                 </div>
             )}
-            {open && <RecordFilterDialog filters={filters} onClose={() => setOpen(false)}
+            {open && <RecordFilterDialog filters={filters} catalog={catalog} onClose={() => setOpen(false)}
                 onApply={next => { setOpen(false); onFiltersChange(next); }} />}
-        </div>
-    );
-}
-
-export function SheetPagination({ page, total, pageSize, onPage, disabled }: {
-    page: number; total: number; pageSize: number; onPage: (p: number) => void; disabled?: boolean;
-}) {
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    if (totalPages <= 1) return null;
-    return (
-        <div className="flex items-center justify-between pt-1">
-            <p className="text-sm sm:text-xs font-semibold text-neutral-500">
-                {total} data · hal {page}/{totalPages}
-            </p>
-            <div className="flex gap-1">
-                <button
-                    onClick={() => onPage(page - 1)}
-                    disabled={disabled || page <= 1}
-                    className="w-12 h-12 sm:w-9 sm:h-9 rounded-lg border border-neutral-300 bg-white text-neutral-500 hover:bg-neutral-50 disabled:opacity-40 flex items-center justify-center cursor-pointer disabled:cursor-default"
-                    aria-label="Sebelumnya"
-                >
-                    <span className="material-symbols-outlined" style={{ fontSize: 18 }}>chevron_left</span>
-                </button>
-                <button
-                    onClick={() => onPage(page + 1)}
-                    disabled={disabled || page >= totalPages}
-                    className="w-12 h-12 sm:w-9 sm:h-9 rounded-lg border border-neutral-300 bg-white text-neutral-500 hover:bg-neutral-50 disabled:opacity-40 flex items-center justify-center cursor-pointer disabled:cursor-default"
-                    aria-label="Berikutnya"
-                >
-                    <span className="material-symbols-outlined" style={{ fontSize: 18 }}>chevron_right</span>
-                </button>
-            </div>
         </div>
     );
 }

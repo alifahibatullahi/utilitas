@@ -4,6 +4,7 @@
  * GET /api/critical-maintenance/recent — daftar record critical + maintenance (gabung,
  * terurut tanggal terbaru dulu). Satu-satunya daftar di viewer.
  *   ?kind=all|critical|maintenance
+ *   ?equipment=<nama dan nomor item>&variant=<varian opsional>
  *   ?q=<kata kunci>   cocok di nama item / kode / uraian / notifikasi
  *   ?page=1&pageSize=20
  * Tiap entri punya itemKey untuk navigasi ke halaman item saat diklik.

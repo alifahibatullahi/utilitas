@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readRecordFilters } from '../lib/critical-sheet-filters';
-import { queryItemDetail } from '../lib/critical-sheet-db';
+import { queryItemDetail, queryRecentFeed, querySheetEquipment } from '../lib/critical-sheet-db';
 
 test('rentang laporan mencakup hari ini dan melewati batas tahun', () => {
     const today = '2026-01-02';
@@ -59,4 +59,55 @@ test('filter diterapkan ke halaman dan kedua hitungan, ringkasan tetap untuk sel
         assert.deepEqual(q.getAll('search'), ['ilike.%oli%', 'ilike.%seal%']);
     }
     assert.ok(queries.every(q => q.get('item_keys') === 'cs.{POMPA|A}'));
+});
+
+test('katalog equipment menyatukan nama dan memecah varian dari seluruh halaman database', async t => {
+    const env = process.env;
+    process.env = { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://sheet.test', SUPABASE_SERVICE_ROLE_KEY: 'test' };
+    t.after(() => { process.env = env; });
+    const offsets: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        const params = new URL(url).searchParams;
+        assert.equal(params.get('select'), 'item,varian');
+        const offset = params.get('offset')!;
+        offsets.push(offset);
+        const rows = offset === '0'
+            ? [{ item: '20 K-08.17  Primary Air Fan', varian: 'AB' }, { item: '03 UBB', varian: '' }]
+            : [{ item: '20 k-08.17 Primary Air Fan', varian: 'B/C' }];
+        return Response.json(rows, { headers: { 'Content-Range': '0-999/1001' } });
+    });
+    assert.deepEqual(await querySheetEquipment(), [
+        { name: '20 K-08.17 Primary Air Fan', variants: ['A', 'B', 'C'] },
+        { name: '03 UBB', variants: [] },
+    ]);
+    assert.deepEqual(offsets, ['0', '1000']);
+});
+
+test('equipment menyaring sebelum pagination, varian gabungan membuka detail sesuai pilihan', async t => {
+    const env = process.env;
+    process.env = { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://sheet.test', SUPABASE_SERVICE_ROLE_KEY: 'test' };
+    t.after(() => { process.env = env; });
+    const queries: URLSearchParams[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname.endsWith('critical_sheet_sync')) return Response.json(null);
+        queries.push(searchParams);
+        return Response.json([{
+            item: '20 K-08.17  Primary Air Fan', varian: 'ABC', uraian: 'Seal', tanggal_raw: '',
+        }], { headers: { 'Content-Range': '20-20/21' } });
+    });
+    const params = new URLSearchParams({ equipment: ' 20 K-08.17  Primary Air Fan ', q: 'seal', status: 'ok' });
+    const filters = readRecordFilters(params);
+    assert.equal(filters?.equipment, '20 K-08.17 Primary Air Fan');
+    await queryRecentFeed({ ...filters, page: 2, pageSize: 20 });
+    assert.equal(queries[0].get('offset'), '20');
+    assert.equal(queries[0].get('item'), String.raw`imatch.^20\s+K-08\.17\s+Primary\s+Air\s+Fan$`);
+    assert.equal(queries[0].get('search'), 'ilike.%seal%');
+    assert.equal(queries[0].get('status'), 'ilike.ok');
+    params.set('variant', 'b');
+    const feed = await queryRecentFeed({ ...readRecordFilters(params), page: 2, pageSize: 20 });
+    assert.equal(queries[1].get('item_keys'), 'cs.{"20 K-08.17 PRIMARY AIR FAN|B"}');
+    assert.equal(feed.items[0].itemKey, '20 K-08.17 PRIMARY AIR FAN|B');
+    assert.equal(feed.total, 21);
+    assert.equal(readRecordFilters(new URLSearchParams('variant=C'))?.variant, undefined);
 });
